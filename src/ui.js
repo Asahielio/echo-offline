@@ -1,0 +1,478 @@
+'use strict';
+const $=id=>document.getElementById(id), buttons=id=>[...$(id).querySelectorAll('button')];
+const web=document.querySelector('meta[name=session]').content==='browser';
+const api=async(path,body)=>{
+ if(web)return deviceAPI(path,body);
+ const res=await fetch('/'+path,{method:body===undefined?'GET':'POST',headers:{'X-Echo':document.querySelector('meta[name=session]').content},body,signal:AbortSignal.timeout(22000)});
+ if(!res.ok)throw Error((await res.json().catch(()=>null))?.error||'服务暂时不可用，请确认启动窗口仍在运行');
+ return path.startsWith('take/')?res.arrayBuffer():res.json()
+};
+const set=(id,s)=>$(id).textContent=s;
+let noticeTimer;
+function notify(msg){set('notice',msg);$('notice').hidden=false;clearTimeout(noticeTimer);noticeTimer=setTimeout(()=>$('notice').hidden=true,5000)}
+window.addEventListener('unhandledrejection',e=>notify(e.reason?.message||'操作失败，请重试'));
+function node(tag,text){const n=document.createElement(tag);n.textContent=text;return n}
+const demo=[
+ ['Is this seat taken?','这个座位有人吗？'],['Go ahead. I was just leaving.','请坐，我正要走。'],
+ ['Wait, did you leave your notebook here?','等等，这是你落下的笔记本吗？'],['Thanks for catching that.','谢谢你提醒我。'],
+ ['Are you heading downtown?','你要去市中心吗？'],['I need to catch the last train.','我得赶末班车。'],
+ ['We still have a few minutes.','我们还有几分钟。'],['Would you like to walk together?','要一起走吗？'],
+ ["I'd love to. Which way is the station?",'好呀，车站在哪边？'],['Just across the bridge, on the right.','过桥后就在右边。']
+].map(([en,zh],i)=>({en,zh,role:i%2?'Robin':'Alex',id:i}));
+const library={demo:{title:'日常英语 · 第一次见面',rows:demo}};
+let catalog,log=[],latest=new Map(),chosen='demo',minutes=25,course,queue=[],idx=0,all=false,hidden=false;
+let phase=-1,elapsed=0,lastTick=0,dirty=false,busy=false,take=null,saving=false,job=0,mediaEpoch=0;
+const video=$('movie'), fmt=s=>Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0');
+const current=()=>queue[idx], roleMode=()=> $('mode').selectedIndex===2;
+const line=r=>chosen+':'+r.id;
+function due(e){return e.stamp+[5/1440,1,3,7][e.rating]*86400000<=Date.now()}
+async function refresh(){
+ log=await api('history');latest=new Map(log.slice().reverse().map(e=>[e.line,e]));
+ const today=log.filter(e=>new Date(e.stamp).toDateString()===new Date().toDateString());
+ set('count',today.length);set('spoken',Math.round(today.reduce((a,e)=>a+e.duration,0)));
+ set('due',[...latest.values()].filter(due).length)
+}
+function shelf(){
+ $('shelf').replaceChildren();
+ for(const [key,s] of Object.entries(library)){
+  const btn=node('button','');
+  const dueCount=[...latest.values()].filter(e=>e.line.startsWith(key+':')&&due(e)).length;
+  btn.append(node('small',(key==='demo'?'示例 · 本机朗读':s.imported?'本次导入':'本地学习包')+'　'+dueCount+' 句待复习'),node('b',s.title));
+  btn.classList.toggle('on',key===chosen);btn.setAttribute('aria-pressed',key===chosen);
+  btn.onclick=()=>{chosen=key;shelf();$('start').focus()};$('shelf').append(btn)
+ }
+ set('chosen',library[chosen].title);
+ const plan={10:[2,3,3,1,1],25:[5,7,8,3,2],45:[10,12,13,6,4]}[minutes];
+ set('outline',['复习','精听','跟读','角色','总结'].map((x,i)=>x+' '+plan[i]+' 分').join(' · '));
+ buttons('minutes').forEach(b=>b.classList.toggle('on',Number(b.textContent)===minutes))
+}
+buttons('minutes').forEach(b=>b.onclick=()=>{minutes=Number(b.textContent);shelf()});
+let frame,activeAudio,speechTimer;
+function quiet(){
+ mediaEpoch++;cancelAnimationFrame(frame);clearTimeout(speechTimer);video.pause();
+ if(activeAudio){activeAudio.pause();URL.revokeObjectURL(activeAudio.src);activeAudio=null}
+ window.speechSynthesis?.cancel()
+}
+function askLeave(){return !dirty||confirm('本次跟读还没有保存，确定放弃吗？')}
+$('pair').onclick=()=>{if(take&&!busy)play(current(),false,false,()=>replay(take.pcm))};
+function reset(){
+ $('pair').hidden=true;
+ job++;quiet();abortCapture();if(busy)api('stop','').catch(()=>{});
+ busy=dirty=false;take=null;$('result').hidden=true;$('record').disabled=false;
+ set('record','● 跟读');set('status','');$('keep').checked=false;
+}
+function screen(id){
+ for(const name of ['home','room','history'])$(name).hidden=id!==name;
+ $('journal').classList.toggle('on',id==='history');$('today').classList.toggle('on',id==='home');window.scrollTo(0,0)
+}
+async function goHome(){
+ if(saving||!askLeave())return;
+ reset();video.removeAttribute('src');video.load();screen('home');await refresh();shelf()
+}
+$('back').onclick=$('today').onclick=$('brand').onclick=goHome;
+function schedule(){
+ const actor=$('actor').value;
+ let rows=course.rows.filter(r=>r.en.trim()&&(!actor||r.role===actor));
+ if(!all){
+  function priority(r){
+   const e=latest.get(line(r));
+   if(e&&due(e))return e.rating;
+   if(e)return 10+e.rating;
+   if(r.saved)return 4;
+   if(!r.flagged&&r.en.split(/\s+/).length>=3&&(!r.b||r.b-r.a>=1.25&&r.b-r.a<=8))return 5;
+   return 8
+  }
+  rows=rows.sort((a,b)=>priority(a)-priority(b)).slice(0,minutes*2)
+ }
+ queue=rows;idx=0;set('all',all?'今日练习':'全部台词');$('search').value='';render()
+}
+function render(){
+ const r=current();if(!r)return;
+ $('notes').open=false;
+ for(const k of ['vocab','meaning','correction','speaker'])$(k).value=latest.get(line(r))?.[k]||'';
+ hidden=[1,2].includes($('mode').selectedIndex);reveal();
+ set('progress',(all?'全部':'今日')+'　'+(idx+1)+' / '+queue.length);
+ set('info',[r.role,r.b?fmt(r.a)+' – '+fmt(r.b):'本机朗读',r.flagged?'台词待核':'',latest.has(line(r))?'复习':'新句'].filter(Boolean).join(' · '));
+ $('prev').disabled=!idx;set('next',idx===queue.length-1?'完成':'下一句');
+ set('listen',roleMode()?'听前情':'▶ 听原声');
+ set('status',roleMode()?'先听前情，轮到你时接话。':$('mode').selectedIndex===3?'建议佩戴耳机，同步练习只回听。':'点跟读开始录音，或直接自评。');
+ list()
+}
+function reveal(){
+ set('en',hidden?'先听，再说出来。':current().en);set('zh',hidden?'':current().zh||'');
+ set('peek',hidden?'揭晓原句':'隐藏原句')
+}
+function list(){
+ const q=$('search').value.toLowerCase().trim();
+ const ids=queue.map((r,i)=>i).filter(i=>[queue[i].en,queue[i].zh,queue[i].role].join(' ').toLowerCase().includes(q));
+ const offset=Math.max(0,ids.indexOf(idx)-15);
+ $('lines').replaceChildren();
+ for(const i of ids.slice(offset,offset+100)){
+  const r=queue[i],b=node('button','');
+  b.classList.toggle('on',i===idx);
+  b.append(node('small',(i+1)+'　'+(r.role||'')+(r.b?' · '+fmt(r.a):'')),node('span',hidden&&i===idx?'••••••':r.en));
+  b.onclick=()=>move(i);$('lines').append(b)
+ }
+ if(!ids.length)$('lines').append(node('p','没有匹配的台词'));
+ const active=$('lines').querySelector('.on');
+ if(active)$('lines').scrollTop=active.offsetTop-$('lines').firstChild.offsetTop-80
+}
+$('search').oninput=list;
+function move(i){
+ if(saving||!askLeave())return;
+ if(i>=queue.length)return goHomeConfirmed();
+ reset();idx=Math.max(0,i);render()
+}
+function goHomeConfirmed(){dirty=false;notify('本轮结束，已自评的练习已保存');return goHome()}
+$('prev').onclick=()=>move(idx-1);$('next').onclick=()=>move(idx+1);
+$('peek').onclick=()=>{hidden=!hidden;reveal();list()};
+$('all').onclick=()=>{if(saving||!askLeave())return;reset();all=!all;schedule()};
+let priorActor='',priorMode=0;
+$('actor').onchange=$('mode').onchange=e=>{
+ if(saving||!askLeave()){$('actor').value=priorActor;$('mode').selectedIndex=priorMode;return}
+ reset();
+ if(roleMode()&&!$('actor').value&&$('actor').options.length>1)$('actor').selectedIndex=1;
+ if(priorActor!==$('actor').value)schedule();else render();
+ priorActor=$('actor').value;priorMode=$('mode').selectedIndex
+};
+$('start').onclick=async()=>{
+ const key=chosen,item=library[key];$('start').disabled=true;
+ try{
+  if(!item.rows)item.rows=await api('lesson/'+key);
+  if(key!==chosen||$('home').hidden)return;
+  if(!item.rows.length)throw Error('没有可练习的台词');
+  course={...item,rows:item.rows.map(r=>{
+   const saved=latest.get(line(r));
+   return {...r,en:saved?.correction||r.en,role:saved?.speaker||r.role,flagged:r.flagged&&!saved?.correction}
+  })};all=false;elapsed=0;phase=-1;lastTick=performance.now();
+  set('name',course.title);set('phase','准备练习');set('source',item.url?'点击听原声后加载媒体':item.imported?'本机语音 · 导入文本':'本机语音 · 原创练习');
+  $('cover').hidden=false;video.hidden=true;
+  const roles=[...new Set(course.rows.map(r=>r.role).filter(n=>n&&!['未标注','原文','未知','多人'].includes(n)))];
+  $('actor').replaceChildren(new Option('全部角色',''),...roles.map(n=>new Option(n,n)));
+  $('actor').hidden=!roles.length;priorActor='';priorMode=$('mode').selectedIndex=0;
+  screen('room');schedule();set('timer',fmt(minutes*60))
+ }finally{$('start').disabled=false}
+};
+setInterval(()=>{
+ const now=performance.now(),diff=now-lastTick;lastTick=now;
+ if($('room').hidden||document.hidden||document.querySelector('dialog[open]'))return;
+ const left=minutes*60-elapsed;
+ const stage=[...{10:[2,5,8,9,10],25:[5,12,20,23,25],45:[10,22,34,40,45]}[minutes],Infinity].findIndex(end=>elapsed<end*60);
+ if(stage!==phase){
+  phase=stage;set('phase',['复习 · 回忆到期句','精听 · 尝试盲听','跟读 · 录下你的声音','角色 · 试试我来演','总结 · 重练难句','时间到 · 可继续'][phase]);
+ }
+ elapsed+=Math.min(diff/1000,1.5);
+ set('timer',fmt(Math.max(0,minutes*60-elapsed)));
+ if(left>0&&elapsed>=minutes*60)notify('本次计划时间已到，可以结束或继续练习')
+},500);
+function play(r,before=false,hands=false,after=null){
+ quiet();const token=mediaEpoch;
+ const done=()=>{
+  if(token!==mediaEpoch)return;
+  set('status',before?'轮到你了':'播放结束');
+  if(after)return after();
+  if(hands&&!dirty&&!busy&&$('hands').checked&&!document.hidden)
+   speechTimer=setTimeout(()=>{if(token===mediaEpoch)record()},300)
+ };
+ const previous=course.rows[course.rows.indexOf(r)-1];
+ if(before&&!previous)return done();
+ if(course.url&&r.b){
+  if(!video.src)video.src=course.url;
+  video.hidden=false;$('cover').hidden=true;
+  const a=before?Math.max(previous.a,r.a-5):r.a,b=before?r.a-.08:r.b;
+  if(a>=b)return done();
+  video.currentTime=a;video.playbackRate=Number($('speed').value);
+  const tick=()=>{
+   if(mediaEpoch!==token)return;
+   if(video.currentTime>=b-.008||video.ended){video.pause();done()}
+   else frame=requestAnimationFrame(tick)
+  };
+  video.play().then(tick).catch(()=>{if(token===mediaEpoch)set('status','无法播放，请检查本地文件和编码')})
+ }else{
+  const voice=window.speechSynthesis?.getVoices().find(v=>v.localService&&/^en[-_]/i.test(v.lang));
+  if(!voice)return set('status','没有可用的本机英文语音，可直接跟读或导入带字幕的媒体。');
+  const u=new SpeechSynthesisUtterance((before?previous:r).en);
+  u.voice=voice;u.rate=Number($('speed').value);u.onend=done;
+  u.onerror=()=>{if(token===mediaEpoch)set('status','本机朗读不可用')};speechSynthesis.speak(u)
+ }
+}
+window.speechSynthesis?.getVoices();
+$('listen').onclick=()=>{if(!busy&&!capture&&!requesting)play(current(),roleMode()&&hidden,true)};
+$('importBtn').onclick=()=>$('importer').showModal();
+function parse(raw){
+ const timed=raw.includes('-->');
+ const stamp=t=>t.replace(',','.').split(':').reduce((a,v)=>a*60+Number(v),0);
+ const rows=[];
+ for(const block of raw.replace(/\r/g,'').trim().split(timed?/\n\s*\n/:/\n/)){
+  let a,b,text=block;
+  if(timed){
+   const parts=block.split('\n'),j=parts.findIndex(s=>s.includes('-->'));
+   if(j<0)continue;
+   const m=parts[j].match(/^\s*([\d:.,]+)\s*-->\s*([\d:.,]+)/);
+   if(!m)continue;
+   a=stamp(m[1]);b=stamp(m[2]);if(!(b>a&&b<86400))continue;
+   text=parts.slice(j+1).join(' ')
+  }
+  const clean=text.slice(0,5000).replace(/^<v(?:\.\w+)*\s+([^>]+)>/i,'$1: ').replace(/<[^>]*>/g,'').trim();if(!clean)continue;
+  const m=clean.match(/^([A-Za-z .'-]{1,35})[:：]\s*(.+)$/);
+  rows.push({a,b,id:rows.length,en:(m?m[2]:clean).slice(0,1000),role:m?.[1]||''})
+ }
+ return rows
+}
+$('add').onclick=async()=>{
+ try{
+  const f=$('subs').files[0],media=$('file').files[0];
+  if(!f||f.size>2000000)throw Error('请选择 2 MB 以内的字幕或文本');
+  const raw=await f.text(),rows=parse(raw);
+  if(!rows.length||rows.length>8000)throw Error('请检查格式，最多支持 8000 行');
+  if(media&&!rows[0].b)throw Error('播放媒体需要带时间码的 SRT 或 VTT');
+  const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode([raw,media?.name,media?.size].join('|')));
+  chosen='u'+Array.from(new Uint8Array(hash)).slice(0,16).map(x=>x.toString(16).padStart(2,'0')).join('');
+  if(library[chosen]?.url)URL.revokeObjectURL(library[chosen].url);
+  library[chosen]={title:f.name,imported:true,rows,url:media?URL.createObjectURL(media):null};
+  shelf();$('importer').close()
+ }catch(e){set('importError',e.message)}
+};
+let capture=null,requesting=false;
+function abortCapture(){
+ requesting=false;
+ const c=capture;capture=null;
+ if(c){clearTimeout(c.timeout);c.work.port.onmessage=null;c.src.disconnect();c.work.disconnect();c.stream.getTracks().forEach(t=>t.stop());c.ctx.close().catch(()=>{})}
+ $('meter').hidden=true
+}
+async function record(){
+ if(capture)return stopRecording();
+ if(requesting||busy||saving||(take&&!askLeave()))return;
+ reset();const token=job;
+ requesting=true;set('status','等待麦克风权限…');
+ let stream,ctx;
+ try{
+  stream=await navigator.mediaDevices.getUserMedia({audio:{channelCount:1,echoCancellation:true,noiseSuppression:true}});
+  if(token!==job||document.hidden){stream.getTracks().forEach(t=>t.stop());return}
+  ctx=new AudioContext();await ctx.resume();await ctx.audioWorklet.addModule('./mic.js');
+  if(token!==job||document.hidden){stream.getTracks().forEach(t=>t.stop());ctx.close();return}
+  const src=ctx.createMediaStreamSource(stream),work=new AudioWorkletNode(ctx,'capture');
+  src.connect(work);work.connect(ctx.destination);
+  const shadow=$('mode').selectedIndex===3;
+  const c=capture={ctx,src,work,stream,shadow,chunks:[],samples:0,voice:0,begin:-1,end:0,clipped:0};
+  requesting=false;dirty=true;set('record','■ 停止');set('status','正在录音 · 再点一次停止');$('meter').hidden=false;
+  if(shadow)play(current());
+  stream.getAudioTracks()[0].onended=()=>{if(capture===c){reset();set('status','麦克风已断开，请重新录制')}};
+  c.timeout=setTimeout(()=>{if(capture===c)stopRecording()},15000);
+  work.port.onmessage=({data})=>{
+   if(capture!==c)return;
+   c.chunks.push(data);c.samples+=data.length;
+   let energy=0;for(const x of data){energy+=x*x;if(Math.abs(x)>.99)c.clipped++}
+   const rms=Math.sqrt(energy/data.length),t=c.samples/ctx.sampleRate;
+   $('meter').value=Math.min(1,rms*10);
+   if(rms>Number($('sensitivity').value)){c.voice+=data.length;if(c.begin<0)c.begin=t;c.end=t}
+   if(t>=15||t>=5&&c.begin<0||$('autoStop').checked&&c.voice/ctx.sampleRate>.2&&t-c.end>Number($('pauseTime').value))stopRecording()
+  }
+ }catch(e){
+  stream?.getTracks().forEach(t=>t.stop());ctx?.close();
+  if(token===job){requesting=false;set('status','麦克风不可用，请检查浏览器授权与输入设备。仍可听读和自评。')}
+ }
+}
+$('record').onclick=record;
+function stopRecording(){
+ const c=capture;if(!c)return;
+ quiet();abortCapture();set('record','● 跟读');
+ if(c.voice/c.ctx.sampleRate<.15||c.end-c.begin<.25){
+  dirty=false;set('status','未检测到足够声音，请靠近麦克风重试');return
+ }
+ const rate=c.ctx.sampleRate,raw=new Float32Array(c.samples);
+ let offset=0;for(const chunk of c.chunks){raw.set(chunk,offset);offset+=chunk.length}
+ const a=Math.max(0,Math.floor((c.begin-.25)*rate)),end=Math.min(raw.length,Math.floor((c.end+.25)*rate));
+ const pcm=new Int16Array(Math.min(240000,Math.floor((end-a)*16000/rate)));
+ for(let i=0;i<pcm.length;i++){
+  const first=a+Math.floor(i*rate/16000),last=a+Math.floor((i+1)*rate/16000);
+  let value=0;for(let j=first;j<last;j++)value+=raw[j];
+  pcm[i]=Math.round(Math.max(-1,Math.min(1,value/(last-first)))*32767)
+ }
+ take={pcm,heard:'',note:'',model:'',flag:false,duration:c.end-c.begin,eligible:!c.shadow&&c.clipped/c.samples<.01&&pcm.length>=4000};
+ $('pair').hidden=false;$('result').hidden=false;$('review').disabled=!take.eligible||!catalog.asr;
+ $('mistake').disabled=true;set('heard','');set('advice','');
+ set('report','跟读 '+(c.end-c.begin).toFixed(2)+' 秒'+(current().b?'　原片段 '+(current().b-current().a).toFixed(2)+' 秒':''));
+ hidden=false;reveal();list();set('listen','▶ 听原声');
+ set('status',!take.eligible?'同步或录音质量不足，仅供回听':'录音完成，可回听后自评');
+ if(take.eligible&&$('power').value==='auto'&&catalog.asr)analyze('ASR');
+ else set('review','本地识别')
+}
+function words(s){
+ let text=s.toLowerCase().replace(/’/g,"'");
+ if($('natural').checked)text=text.replace(/\b(0|[1-9]|1[0-9]|20)\b/g,n=>'zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty'.split(' ')[+n]).replace(/\bcan't\b/g,'can not').replace(/\bcannot\b/g,'can not').replace(/\bwon't\b/g,'will not').replace(/n't\b/g,' not').replace(/'m\b/g,' am').replace(/'re\b/g,' are').replace(/'ll\b/g,' will').replace(/'ve\b/g,' have');
+ return text.match(/[a-z0-9]+(?:'[a-z]+)?/g)||[]
+}
+function compare(en,text){
+ const a=words(en),b=words(text);
+ if(!b.length||a.length<3||a.length>45||b.length>90)return '内容太短、太长或没有听清，建议自行对比';
+ const m=Array.from({length:a.length+1},(_,i)=>Array.from({length:b.length+1},(_,j)=>i+j));
+ for(let i=1;i<=a.length;i++)for(let j=1;j<=b.length;j++)
+  m[i][j]=Math.min(m[i-1][j]+1,m[i][j-1]+1,m[i-1][j-1]+Number(a[i-1]!==b[j-1]));
+ let i=a.length,j=b.length,edits=[];
+ if(!m[i][j])return '识别内容一致。再试一次不看字幕复述。';
+ if(m[i][j]>Math.max(2,i*.45))return '差异较大，先核对台词或重新录制。';
+ while(i||j){
+  if(i&&j&&a[i-1]===b[j-1]){i--;j--;continue}
+  const context=a.slice(Math.max(0,i-2),i+1).join(' ');
+  if(i&&m[i][j]===m[i-1][j]+1)edits.unshift('未听清 '+a[--i]+'，重听「'+context+'」');
+  else if(j&&m[i][j]===m[i][j-1]+1)edits.unshift('可能多读 '+b[--j]);
+  else edits.unshift('原句 '+a[--i]+'，听到 '+b[--j])
+ }
+ const polarity=arr=>arr.filter(w=>['not','no','never','cannot'].includes(w)||w.endsWith("n't")).length;
+ if(polarity(a)!==polarity(b))return '否定词可能识别有误，请回听确认 · '+edits.slice(0,2).join(' · ');
+ return edits.slice(0,2).join(' · ')
+}
+async function analyze(mode){
+ if(!take||busy||saving||!take.eligible)return;
+ const id=++job,t=take;busy=true;quiet();
+ $('record').disabled=true;$('review').disabled=true;
+ set('status','本地分析中 · 首次加载可能需要几秒钟');set('discard','停止分析');
+ try{
+  const res=await api('listen/'+mode,t.pcm);
+  if(id!==job)return;
+  if(res.error)throw Error(res.error);
+  if(!res.text)throw Error('未能可靠识别，请自行回听');
+  const differs=t.heard&&words(t.heard).join(' ')!==words(res.text).join(' ');
+  t.heard=res.text;t.model=mode;t.flag=false;
+  t.note=differs?'两次结果不同，请手动核对':current().flagged?'原台词待核，仅供对照':compare(current().en,t.heard);
+  set('heard','听到 · '+t.heard);set('advice',t.note);set('status',(res.lite?'Vosk':mode==='ASR'?'Qwen':'Whisper')+' · '+res.seconds+' 秒 · 仅供参考');
+  set('model',res.lite?'Vosk · 空闲 30 秒释放':'本次模型耗时 '+res.seconds+' 秒 · MLX 峰值 '+(res.peak/1073741824).toFixed(2)+' GiB · 进程采样峰值 '+(res.rss/1073741824).toFixed(2)+' GiB · 空闲约 60 秒释放');
+  $('mistake').disabled=false
+ }catch(e){if(id===job)set('status',e.message)}
+ finally{
+  if(id===job){busy=false;$('record').disabled=false;$('review').disabled=!!t.heard&&!catalog.turbo;
+   set('review',t.heard?(catalog.turbo?'深度复核':'已识别'):'本地识别');set('discard','放弃本次')}
+ }
+}
+$('review').onclick=()=>analyze(take?.heard?'turbo':'ASR');
+$('discard').onclick=()=>{
+ if(busy){job++;busy=false;api('stop','');$('record').disabled=$('review').disabled=false;set('discard','放弃本次');set('status','已取消，可回听');return}
+ if(!saving)reset()
+};
+$('mistake').onclick=()=>{if(!take||busy)return;take.flag=true;take.note='已标记识别有误';set('advice',take.note)};
+function replay(pcm){
+ quiet();
+ const buf=new ArrayBuffer(44+pcm.byteLength),v=new DataView(buf);
+ function ascii(i,s){for(const c of s)v.setUint8(i++,c.charCodeAt(0))}
+ ascii(0,'RIFF');v.setUint32(4,buf.byteLength-8,true);ascii(8,'WAVEfmt ');v.setUint32(16,16,true);
+ v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,16000,true);v.setUint32(28,32000,true);
+ v.setUint16(32,2,true);v.setUint16(34,16,true);ascii(36,'data');v.setUint32(40,pcm.byteLength,true);
+ new Int16Array(buf,44).set(pcm);
+ const a=activeAudio=new Audio(URL.createObjectURL(new Blob([buf],{type:'audio/wav'})));
+ a.onended=()=>{if(a===activeAudio)quiet()};a.play().catch(()=>notify('无法回放'))
+}
+$('mine').onclick=()=>{if(take)replay(take.pcm)};
+buttons('rating').forEach((btn,rating)=>btn.onclick=async()=>{
+ if(capture||requesting||busy||saving)return notify('请先结束录音或分析');
+ saving=true;quiet();const r=current();
+ const meta={id:crypto.randomUUID().replaceAll('-',''),line:line(r),en:r.en,role:r.role||'',title:course.title,rating,duration:take?.duration||0,keep:$('keep').checked,
+  heard:take?.heard||'',model:take?.model||'',note:take?.note||'',flag:!!take?.flag};
+ try{
+  for(const k of ['vocab','meaning','correction','speaker'])meta[k]=$(k).value.trim();
+  if(meta.correction)meta.en=meta.correction;
+  if(meta.speaker)meta.role=meta.speaker;
+  if(meta.correction&&meta.correction!==r.en)meta.note='已校对，请下次重新跟读';
+  await api('save',new Blob([JSON.stringify(meta)+'\n',take?.pcm||'']));
+  latest.set(meta.line,{...meta,stamp:Date.now()});
+  dirty=false;saving=false;reset();
+  if(!rating&&queue.length<minutes*3&&!queue.slice(idx+1).includes(r)&&idx+1<queue.length)queue.splice(idx+4,0,r);
+  if(++idx>=queue.length)return goHomeConfirmed();
+  render()
+ }catch(e){notify(e.message)}finally{saving=false}
+});
+$('config').onclick=()=>{if(capture||requesting)return notify('请先结束录音');quiet();$('settings').showModal()};
+$('release').onclick=async()=>{
+ if(busy)$('discard').click();
+ await api('stop','');set('released','已请求停止本机模型')
+};
+$('power').onchange=()=>{if($('power').value==='off')$('release').click()};
+$('journal').onclick=async()=>{
+ if(saving||!askLeave())return;
+ reset();screen('history');await refresh();renderHistory()
+};
+let difficultOnly=false,wordbook=false;
+$('notes').oninput=()=>{dirty=true};
+$('wordbook').onclick=()=>{
+ wordbook=!wordbook;difficultOnly=false;renderHistory()
+};
+$('difficult').onclick=()=>{
+ wordbook=false;difficultOnly=!difficultOnly;set('difficult',difficultOnly?'显示全部':'只看困难句');renderHistory()
+};
+$('clearHistory').onclick=async()=>{
+ if(!confirm('永久删除 Echo 2.x 的全部练习记录和录音？此操作无法撤销。'))return;
+ quiet();await api('clear','confirm');await refresh();renderHistory()
+};
+function renderHistory(){
+ const recent=log.filter(e=>Date.now()-e.stamp<7*86400000);
+ set('summary','近 7 天 · '+recent.length+' 次练习 · '+recent.filter(e=>e.rating===3).length+' 次独立说出 · '+recent.filter(e=>e.flag).length+' 次识别反馈有误');
+ const hard=[...latest.values()].filter(e=>e.rating<2);
+ const wordsCount=new Map();
+ for(const e of hard)for(const word of new Set(words(e.en).filter(w=>w.length>3)))wordsCount.set(word,1+(wordsCount.get(word)||0));
+ const focus=[...wordsCount].filter(([w,n])=>n>=2).sort((a,b)=>b[1]-a[1]).slice(0,6);
+ set('focus',hard.length+' 条困难句'+(focus.length?' · 常见词 '+focus.map(x=>x[0]).join(' / '):''));
+ $('entries').replaceChildren();
+ if(!log.length)$('entries').append(node('p','完成一句并自评，这里就会显示你的练习。'));
+ set('wordbook',wordbook?'显示全部':'生词本');set('difficult',difficultOnly?'显示全部':'只看困难句');
+ const visible=wordbook?[...latest.values()].filter(e=>e.vocab).reverse():difficultOnly?hard:log;
+ if(wordbook&&!visible.length)$('entries').append(node('p','展开练习页的生词与台词校对，输入词语后自评保存。'));
+ if(difficultOnly&&!hard.length&&log.length)$('entries').append(node('p','目前没有困难句'));
+ if(visible.length>200)$('entries').append(node('p','显示最近 200 条，导出最多 5000 条'));
+ for(const e of visible.slice(0,200)){
+  const card=node('article',''),rail=node('div','');rail.className='rail';
+  card.append(node('small',e.title+' · '+new Date(e.stamp).toLocaleString()+' · '+buttons('rating')[e.rating].textContent),node('p',e.en));
+  if(e.vocab)card.append(node('strong',e.vocab+'　'+(e.meaning||'')));
+  if(e.heard)card.append(node('p',e.heard+' · '+e.note));
+  if(e.audio){
+   const btn=node('button','回听');btn.onclick=async()=>replay(new Int16Array(await api('take/'+e.id)));rail.append(btn)
+  }
+  const prefix=e.line.split(':')[0];
+  if(library[prefix]){
+   const train=node('button','重练此句');
+   train.onclick=async()=>{
+    quiet();chosen=prefix;shelf();await $('start').onclick();
+    if($('room').hidden)return;
+    all=true;schedule();const i=queue.findIndex(r=>line(r)===e.line);
+    if(i>=0)move(i);else notify('学习包已更新，原句无法定位')
+   };rail.append(train)
+  }
+  const erase=node('button','删除');erase.onclick=async()=>{
+   if(confirm('删除这条练习及其录音？')){quiet();await api('erase/'+e.id,'');await refresh();renderHistory()}
+  };rail.append(erase);card.append(rail);$('entries').append(card)
+ }
+}
+$('export').onclick=()=>{
+ const a=node('a','');a.href=URL.createObjectURL(new Blob([JSON.stringify(log)],{type:'application/json'}));
+ a.download='echo-recent-5000.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)
+};
+function leave(){
+ quiet();if(busy)$('discard').click();if(requesting||capture){reset();set('status','已停止采集，返回后请重新录制')}
+}
+document.addEventListener('visibilitychange',()=>{if(document.hidden)leave()});
+window.addEventListener('pagehide',leave);
+window.addEventListener('beforeunload',e=>{if(dirty||saving){e.preventDefault();e.returnValue=''}});
+async function boot(){
+ $('pair').hidden=true;
+ set('date',new Date().toLocaleDateString('zh-CN',{month:'long',day:'numeric',weekday:'long'}));
+ catalog=await api('catalog');
+ for(const [key,title] of Object.entries(catalog.titles))library[key]={title,url:'/video/'+key};
+ set('model',catalog.asr?'Qwen · 本机可用'+(catalog.turbo?'　Whisper · 可复核':''):'未发现本地模型，可使用录音、回听和自评。');
+ if(location.hostname==='appassets.androidplatform.net'){
+  set('export','复制记录');
+  $('export').onclick=async()=>{
+   try{await navigator.clipboard.writeText(JSON.stringify(log));notify('已复制文字记录，不包含录音')}catch{notify('系统未允许复制')}
+  }
+ }
+ if(catalog.lite){
+  set('date','离线版 · 本机存储');
+  set('model','Vosk 英语 · 离线识别，首次加载需数秒。记录保存在当前设备，清理应用或浏览器数据会删除记录。');
+  $('review').textContent='离线识别'
+ }else if(web){
+  set('model','网页体验版 · 录音和练习仅保存在此浏览器，清除站点数据将删除记录。AI 转写需要 Mac 本地版和模型。');
+  set('date','网页体验版 · 本机存储 · 仅自评');
+  $('release').hidden=true;
+ }
+ if(!catalog.asr){$('review').hidden=$('mistake').hidden=true;$('power').value='off';$('power').disabled=true}
+ await refresh();shelf()
+}
+boot().catch(()=>notify(web?'请使用 HTTPS 并开启浏览器本地存储':'无法连接本机服务，请重新打开 Echo'));

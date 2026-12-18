@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="session" content="__SESSION__"><title>Echo · 英语跟读</title>
+<link rel="stylesheet" href="/style.css"><script src="/ui.js" defer></script></head>
+<body>
+<header><div class="bar"><button id="brand" aria-label="回到首页"><svg viewBox="0 0 32 32" width="30" height="30" aria-hidden="true"><path d="M4 13v6m6-11v16m6-21v26m6-20v14m6-10v6" stroke="currentColor" stroke-width="4" stroke-linecap="round"/></svg>Echo</button><small>2.1 BETA</small>
+<nav><button id="today">今日练习</button><button id="journal">记录</button><button id="config">设置</button></nav></div></header>
+<main>
+<section id="home">
+<div class="heading"><div><div class="eyebrow" id="date"></div><h1>今天，开口说英语。</h1></div><button id="importBtn">＋ 导入素材</button></div>
+<div id="hero">
+<svg class="sun" aria-hidden="true" viewBox="0 0 400 340"><defs><linearGradient id="sky" x2="0" y2="1"><stop stop-color="#ffe3a3"/><stop offset="1" stop-color="#ff6848"/></linearGradient><pattern id="rays" width="10" height="10" patternUnits="userSpaceOnUse"><path d="M0 0H10" stroke="#1b2a26" stroke-width="4"/></pattern></defs>
+<circle cx="197" cy="176" r="143" fill="url(#sky)"/><path d="M0 207Q75 187 158 224T400 185V340H0Z" fill="#192d29"/><path d="M30 237Q117 186 197 229T370 223L321 313H82Z" fill="#ff9469"/><path fill="url(#rays)" d="M0 210H400V337H0Z"/></svg>
+<div class="heroText"><div class="eyebrow">今日课程　 /　 DAILY PRACTICE</div><h2 id="chosen">日常英语 · 第一次见面</h2>
+<div id="minutes"><button>10</button><button class="on">25</button><button>45</button> 分钟</div>
+<p id="outline"></p><button class="primary" id="start">▶　开始练习</button></div></div>
+<div class="stats"><div><b id="count">0</b> 今日练习</div><div><b id="spoken">0</b> 开口秒数</div><div><b id="due">0</b> 到期复习</div></div>
+<div class="heading"><h2>我的素材</h2><small>仅在本机使用</small></div><div id="shelf"></div>
+</section>
+<section id="room" hidden>
+<div class="heading"><button id="back">← 结束本次</button><strong id="name"></strong><span id="timer"></span></div>
+<p id="phase" aria-live="polite"></p><div class="studio"><div>
+<div class="screen">
+<video hidden playsinline preload="none" id="movie"></video>
+<div id="cover"><span>♪</span><p id="source"></p></div>
+</div>
+<div class="lesson">
+<div class="rail"><select aria-label="练习模式" id="mode"><option>听后跟读</option><option>盲听复述</option><option>我来演</option><option>同步影子</option></select>
+<select aria-label="角色" id="actor"></select><select aria-label="播放速度" id="speed"><option value="1">1.0×</option><option value=".8">0.8×</option><option value=".65">0.65×</option><option value="1.2">1.2×</option></select>
+<button id="pair">原声对比</button><button id="peek">隐藏原句</button></div>
+<small id="info"></small><h2 id="en"></h2><p id="zh"></p>
+<div class="rail"><button id="prev">上一句</button><button id="listen">▶ 听原声</button><button id="record" class="primary">● 跟读</button><button id="next">下一句</button></div>
+<progress id="meter" max="1" value="0" aria-label="麦克风电平" hidden></progress>
+<p id="status" role="status"></p>
+<div id="result" hidden><div class="eyebrow">我的录音</div><p id="report"></p><p id="heard"></p><p id="advice"></p>
+<div class="rail"><button id="mine">回听录音</button><button id="review">深度复核</button><button id="mistake">识别有误</button><button id="discard">放弃本次</button></div>
+<label><input id="keep" type="checkbox"> 保存这次录音，每句保留最近三份</label></div>
+<details id="notes"><summary>生词与台词校对</summary>
+<label>词或短语<input id="vocab" maxlength="120" placeholder="例如 catch the last train"></label>
+<label>释义或笔记<input id="meaning" maxlength="180"></label>
+<label>修正英文<input id="correction" maxlength="800" placeholder="留空沿用原句"></label>
+<label>标注角色<input id="speaker" maxlength="40"></label>
+<small>自评后保存，校对在下次进入课程时生效。留空可移除修正。</small></details>
+<div id="rating"><small>自评后保存并继续</small><div class="rail"><button>再练一次</button><button>有点难</button><button>基本掌握</button><button>独立说出</button></div></div>
+</div></div>
+<aside><div class="heading"><h3 id="progress"></h3><button id="all">全部台词</button></div><input id="search" placeholder="搜索台词、短语或角色" aria-label="搜索台词"><div id="lines"></div></aside>
+</div></section>
+<section id="history" hidden><div class="heading"><h1>学习记录</h1><button id="export">导出最近记录</button></div><div class="rail"><button id="wordbook">生词本</button><button id="difficult">只看困难句</button><button id="clearHistory">清空练习记录</button></div><p id="summary"></p><p id="focus"></p><div id="entries"></div></section>
+</main>
+<dialog id="settings"><form method="dialog"><button>关闭</button></form><h2>本地分析</h2>
+<label>识别方式 <select id="power"><option value="auto">均衡 · Qwen</option><option value="off">省电 · 仅自评</option><option value="manual">手动分析</option></select></label>
+<label><input type="checkbox" id="autoStop" checked> 说完自动停止</label>
+<label>句中停顿 <select id="pauseTime"><option value="1.1">自然 · 1.1 秒</option><option value="1.9">慢读 · 1.9 秒</option><option value="0.7">紧凑 · 0.7 秒</option></select></label>
+<label>麦克风灵敏度 <select id="sensitivity"><option value="0.012">普通</option><option value="0.005">轻声</option><option value="0.03">嘈杂环境</option></select></label>
+<label><input type="checkbox" id="hands"> 听完自动录音（仅本次会话）</label>
+<label><input type="checkbox" id="natural" checked> 兼容常用缩写</label>
+<p id="model"></p><button id="release">停止分析并释放模型</button><p id="released" role="status"></p>
+<small>录音只在本机处理。打分后保存练习和转写，原音默认不留存。记录可逐条删除。离开页面会停止采集。语音提示仅供复听参考。</small></dialog>
+<dialog id="importer"><form method="dialog"><button>关闭</button></form><h2>导入本地练习</h2>
+<label>字幕 SRT / VTT 或逐行 TXT<input id="subs" type="file" accept=".srt,.vtt,.txt"></label><label>视频或音频（可选）<input id="file" type="file" accept="audio/*,video/*"></label>
+<p>选择有权使用的文件。媒体在浏览器中播放，重启后请重新选择。无媒体时可使用本机英文朗读。</p>
+<button class="primary" id="add">添加到本次学习</button><p id="importError" role="alert"></p></dialog>
+<div id="notice" role="alert" hidden></div>
+</body></html>

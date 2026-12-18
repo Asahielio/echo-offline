@@ -1,0 +1,9 @@
+.DS_Store
+dist/
+*.secret
+*.p12
+*.keystore
+*.jks
+*.sqlite*
+.env*
+__pycache__/
