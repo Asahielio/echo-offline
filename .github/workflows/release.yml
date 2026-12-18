@@ -1,5 +1,8 @@
 name: Package offline release
 on:
+  push:
+    branches: [main]
+    paths: [releases/v2.1.0-beta.1.md]
   workflow_dispatch:
     inputs:
       version:
@@ -14,7 +17,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
-      TAG: ${{ inputs.version }}
+      TAG: ${{ inputs.version || 'v2.1.0-beta.1' }}
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
     steps:
@@ -28,3 +31,10 @@ jobs:
           test -s "releases/$TAG.md"
           (cd downloads && sha256sum -c SHA256SUMS)
           gh release create "$TAG" --draft --prerelease --target "$GITHUB_SHA" --title "Echo Offline $TAG" --notes-file "releases/$TAG.md" downloads/Echo-Android.apk downloads/Echo-Mac-Universal.zip downloads/Echo-Windows-ARM64.exe downloads/Echo-Windows-x64.exe downloads/SHA256SUMS INSTALL.md NOTICE LICENSE GO-LICENSE
+          mkdir verified
+          gh release download "$TAG" --dir verified
+          (cd verified && sha256sum -c ../downloads/SHA256SUMS)
+          for f in INSTALL.md NOTICE LICENSE GO-LICENSE; do cmp "$f" "verified/$f"; done
+          if [[ "$GITHUB_EVENT_NAME" == push && "$TAG" == v2.1.0-beta.1 ]]; then
+            gh release edit "$TAG" --draft=false --prerelease
+          fi
