@@ -1,0 +1,30 @@
+name: Package offline release
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version tag matching release notes
+        required: true
+        default: v2.1.0-beta.1
+permissions:
+  contents: write
+jobs:
+  package:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      TAG: ${{ inputs.version }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Verify packages and prepare a draft
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[a-z]+\.[0-9]+)?$ ]]
+          gh api "repos/$GH_REPO/tarball/$GITHUB_SHA" > "$RUNNER_TEMP/source.tar.gz"
+          tar -xzf "$RUNNER_TEMP/source.tar.gz" --strip-components=1
+          test -s "releases/$TAG.md"
+          (cd downloads && sha256sum -c SHA256SUMS)
+          gh release create "$TAG" --draft --prerelease --target "$GITHUB_SHA" --title "Echo Offline $TAG" --notes-file "releases/$TAG.md" downloads/Echo-Android.apk downloads/Echo-Mac-Universal.zip downloads/Echo-Windows-ARM64.exe downloads/Echo-Windows-x64.exe downloads/SHA256SUMS INSTALL.md NOTICE LICENSE GO-LICENSE
