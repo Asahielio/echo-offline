@@ -1,0 +1,37 @@
+name: Verify public downloads
+on:
+  push:
+    branches: [main]
+    paths: [.github/workflows/verify-public.yml]
+  workflow_dispatch:
+    inputs:
+      tag:
+        required: true
+        default: v2.1.0-beta.1
+permissions: {}
+jobs:
+  anonymous:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check public pages and verify all four installers without credentials
+        env:
+          TAG: ${{ inputs.tag || 'v2.1.0-beta.1' }}
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[a-z]+\.[0-9]+)?$ ]]
+          repo="https://github.com/$GITHUB_REPOSITORY"
+          base="$repo/releases/download/$TAG"
+          get() { curl -q -fsSL --proto '=https' --max-time 120 --retry 2 "$1" -o "$2"; }
+          get "$repo/releases/tag/$TAG" page.html
+          grep -Fq "Echo Offline" page.html
+          get "$repo/blob/$TAG/INSTALL.md" guide.html
+          grep -Fq "INSTALL.md" guide.html
+          get "$base/SHA256SUMS" SHA256SUMS
+          get "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$TAG/downloads/SHA256SUMS" expected
+          cmp expected SHA256SUMS
+          for file in Echo-Android.apk Echo-Mac-Universal.zip Echo-Windows-ARM64.exe Echo-Windows-x64.exe; do
+            get "$base/$file" "$file"
+            sha256sum "$file"
+          done | tee actual
+          diff -u <(sort expected) <(sort actual)
