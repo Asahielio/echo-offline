@@ -52,16 +52,39 @@ def report(log, voices, count=48, noisy=False):
     if not all(x[5] for x in completed) or sum(x[1] for x in completed)>sum(x[2] for x in completed)*ceiling:
         raise RuntimeError("Recognition regression: empty or high-error output")
 
-def memory(log):
-    lines=Path(log).read_text().splitlines()[1:]
-    records=[s.split() for s in lines if len(s.split())==8 and s.split()[3].isdigit() and s.split()[4].isdigit()]
-    pss=[round((int(x[3])+int(x[4]))/1024,1) for x in records]
+def android_samples(path):
+    """Only accept complete samples from ps and dumpsys. They are separate shell calls."""
+    rows=[]
+    dropped=0
+    for line in Path(path).read_text().splitlines()[1:]:
+        row=line.split()
+        # A renderer can disappear after the PSS query. Toybox ps then prints only TIME.
+        if (len(row)!=8 or not re.fullmatch(r'[0-9]+(?:\.[0-9]+)?',row[0])
+                or not all(x.isdigit() for x in row[1:6])
+                or not all(re.fullmatch(r'[0-9]+:[0-5][0-9]:[0-5][0-9]',x) for x in row[6:])):
+            dropped+=1
+            continue
+        rows.append(row)
+    if dropped:
+        print("ANDROID_SAMPLES",json.dumps(dict(incomplete=dropped,used=len(rows))))
+    return rows
+
+def cpu_seconds(row):
     def seconds(t):
         h,m,s=map(int,t.split(':'))
         return h*3600+60*m+s
-    def cpu(x):return seconds(x[6])+seconds(x[7])
-    if len(records)<2:
-        raise RuntimeError("No usable Android CPU or memory samples")
+    return seconds(row[6])+seconds(row[7])
+
+def same_process(rows):
+    if len(rows)<2 or float(rows[-1][0])<=float(rows[0][0]):
+        raise RuntimeError("No usable Android CPU or memory interval")
+    if len({tuple(row[1:3]) for row in rows})!=1 or cpu_seconds(rows[-1])<cpu_seconds(rows[0]):
+        raise RuntimeError("Android process changed during the measurement")
+
+def memory(log):
+    records=android_samples(log)
+    same_process(records)
+    pss=[round((int(x[3])+int(x[4]))/1024,1) for x in records]
     # elapsedRealtime() in the test process and /proc/uptime both include device sleep.
     # Use only full sampling intervals inside the speech loop. Never include the idle timer.
     output=Path(log).with_suffix('.log').read_text()
@@ -69,17 +92,19 @@ def memory(log):
     if bounds:
         lo,hi=[int(v)/1000 for v in bounds.groups()]
         observed=[x for x in records if lo<=float(x[0])<=hi]
+        if hi-lo>25 and len(observed)<3:
+            raise RuntimeError("Not enough CPU samples inside the recognition loop")
         if len(observed)>=2:
             first,last=observed[0],observed[-1]
             seconds_in_loop=float(last[0])-float(first[0])
             if seconds_in_loop>0 and first[1:3]==last[1:3]:
                 print('CPU',json.dumps(dict(wallSec=round(seconds_in_loop,2),
-                    cpuSec=cpu(last)-cpu(first),avgCores=round((cpu(last)-cpu(first))/seconds_in_loop,2),
+                    cpuSec=cpu_seconds(last)-cpu_seconds(first),avgCores=round((cpu_seconds(last)-cpu_seconds(first))/seconds_in_loop,2),
                     sampleCount=len(observed))))
     a,b=records[0],records[-1]
     span=float(b[0])-float(a[0])
     print('MEM',dict(n=len(pss),firstMiB=pss[0],peakMiB=max(pss),lastMiB=pss[-1],
-        elapsed=round(span,2),cpuSeconds=cpu(b)-cpu(a),cores=round((cpu(b)-cpu(a))/span,2) if span>0 else None))
+        elapsed=round(span,2),cpuSeconds=cpu_seconds(b)-cpu_seconds(a),cores=round((cpu_seconds(b)-cpu_seconds(a))/span,2) if span>0 else None))
 
 if __name__=='__main__':
     report(sys.argv[1],sys.argv[2],int(sys.argv[3]) if len(sys.argv)>3 else 48,'--snr15' in sys.argv[4:])

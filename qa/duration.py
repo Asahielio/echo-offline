@@ -8,17 +8,17 @@ done=json.loads(m.group(1))
 assert done['ms']>=7200000 and done['ok'] and done['cycles']==done['releases']==40
 ticks=[(float(n)/1000,json.loads(row)) for n,row in re.findall(r'QA SESSION_SAMPLE (\d+) (\{[^\n]+\})',log)]
 assert len(ticks)>500
-def secs(t):
-    h,m,s=map(int,t.split(':'))
-    return h*3600+m*60+s
+# Isolated mode (-I) does not put this script's directory on sys.path.
+from runpy import run_path
+score=run_path(str(Path(__file__).with_name('score.py')))
+rows=score['android_samples']('session.mem')
+rows=[r for r in rows if ticks[0][0]<=float(r[0])<=ticks[-1][0]]
+score['same_process'](rows)
 points=[]
-for line in Path('session.mem').read_text().splitlines()[1:]:
-    v=line.strip().split()
-    if len(v)!=8 or not v[3].isdigit() or not v[4].isdigit():continue
+for v in rows:
     t=float(v[0])
-    if not ticks[0][0]<=t<=ticks[-1][0]:continue
     st=min(ticks,key=lambda x:abs(x[0]-t))[1]
-    points.append((t,v[1],v[2],int(st['cycle']),st['stage'],(int(v[3])+int(v[4]))/1024,secs(v[6])+secs(v[7])))
+    points.append((t,v[1],v[2],int(st['cycle']),st['stage'],(int(v[3])+int(v[4]))/1024,score['cpu_seconds'](v)))
 assert len(points)>=320
 assert len({(x[1],x[2]) for x in points})==1
 start,end=points[0],points[-1]

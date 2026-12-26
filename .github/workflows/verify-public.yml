@@ -46,7 +46,7 @@ jobs:
               cmp "$item" "tagged-$item"
             done
             mkdir -p qa src/portable
-            for test in qa/pcm.cjs qa/lifecycle.cjs qa/save.cjs;do
+            for test in qa/pcm.cjs qa/lifecycle.cjs qa/save.cjs qa/score.py qa/duration.py qa/test_samples.py;do
               get "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/$test" "$test"
             done
             unzip -p Echo-Android.apk assets/ui.js >src/ui.js
@@ -55,11 +55,13 @@ jobs:
               get "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$TAG/$js" source
               cmp source "$js"
             done
+            python3 -IB qa/test_samples.py
             node qa/pcm.cjs
             node qa/save.cjs
             node --unhandled-rejections=strict qa/lifecycle.cjs
           fi
   windows:
+    if: "!contains(github.event.head_commit.message, '[android-samples]')"
     name: Windows / ${{ matrix.runner }} / public Release
     runs-on: ${{ matrix.runner }}
     strategy:
@@ -85,8 +87,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api: [31, 32, 33, 34, 35, 36]
-        scenario: [signed, measure]
+        # A sample-parser repair can be rechecked at both ends without repeating unrelated jobs.
+        api: ${{ fromJSON(contains(github.event.head_commit.message, '[android-samples]') && '[31,36]' || '[31,32,33,34,35,36]') }}
+        scenario: ${{ fromJSON(contains(github.event.head_commit.message, '[android-samples]') && '["measure"]' || '["signed","measure"]') }}
     permissions: {}
     steps:
       - name: Check the release signature, install, test permission UI and measure offline speech
@@ -97,7 +100,7 @@ jobs:
           SCENARIO: ${{ matrix.scenario }}
         run: |
           set -euo pipefail
-          curl -q -fsSL --proto '=https' --retry 5 --retry-all-errors --connect-timeout 15 --max-time 160 "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/qa/android/hosted.sh" -o hosted.sh
+          curl -q -fsSL --proto '=https' --retry 7 --retry-max-time 210 --retry-all-errors --connect-timeout 15 --max-time 160 "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/qa/android/hosted.sh" -o hosted.sh
           bash hosted.sh
   windows-session:
     if: github.repository == 'Asahielio/echo-offline' && github.event.repository.private == false && (inputs.endurance || (github.event_name == 'push' && contains(github.event.head_commit.message, '[endurance]')))
@@ -140,5 +143,5 @@ jobs:
           SCENARIO: ${{ matrix.scenario }}
         run: |
           set -euo pipefail
-          curl -q -fsSL --proto '=https' --retry 5 --retry-all-errors --connect-timeout 15 --max-time 160 "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/qa/android/hosted.sh" -o hosted.sh
+          curl -q -fsSL --proto '=https' --retry 7 --retry-max-time 210 --retry-all-errors --connect-timeout 15 --max-time 160 "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/qa/android/hosted.sh" -o hosted.sh
           bash hosted.sh
