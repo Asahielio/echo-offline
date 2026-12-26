@@ -7,10 +7,14 @@ pkg='app.echo.offline.practice'
 def adb(*args):
     return subprocess.check_output([os.environ['ECHO_ADB'],'-s',os.environ['ANDROID_SERIAL'],*map(str,args)],timeout=22).decode(errors='replace')
 last_packages=[]
+snapshot=0
 def read():
-    global last_packages
-    adb('shell','uiautomator','dump','/data/local/tmp/echo-qa.xml')
-    root=ET.fromstring(adb('exec-out','cat','/data/local/tmp/echo-qa.xml').strip())
+    global last_packages,snapshot
+    # Keep each observation independent. A short-lived uiautomator may be killed by Android.
+    snapshot+=1
+    target='/data/local/tmp/echo-qa-'+str(snapshot)+'.xml'
+    adb('shell','uiautomator','dump',target)
+    root=ET.fromstring(adb('exec-out','cat',target).strip())
     # A fresh AVD may show a delayed launcher ANR. Never dismiss an Echo dialog or assume a pass.
     if any(x.get('resource-id')=='android:id/aerr_wait' and x.get('package')=='android' for x in root.iter('node')):
         focused=adb('shell','dumpsys','window')
@@ -62,7 +66,8 @@ if os.environ['TAG']!='v2.1.0-beta.1':
     locate('▶ 听原声',True,True)
     locate('^播放结束 ',False,True)
     print('PASS original signed app played the bundled example before microphone access')
-    locate('^播放速度 ',True)
+    # WebView 113 may expose the accessible label, newer WebView exposes the selected value.
+    locate(r'^(?:播放速度|1[.]0×) ',True)
     locate(r'^0[.]8× ',True)
     locate('▶ 听原声',True,True)
     time.sleep(3)
@@ -87,14 +92,19 @@ if os.environ['TAG']!='v2.1.0-beta.1':
     adb('shell','am','broadcast','-a','android.intent.action.MEDIA_SCANNER_SCAN_FILE','-d','file:///sdcard/Download/echo-qa.wav')
     locate('导入跟读录音',True,True)
     time.sleep(1)
-    for attempt in range(6):
+    drawer=False
+    for attempt in range(12):
         try:nodes=read()
-        except (ET.ParseError,subprocess.SubprocessError):
+        except (ET.ParseError,subprocess.SubprocessError) as e:
+            print('Retrying DocumentsUI snapshot',type(e).__name__,flush=True)
             time.sleep(1);continue
         if any('echo-qa' in x[0] for x in nodes):break
-        if attempt==2:
-            if any('Show roots' in x[0] or 'Open navigation' in x[0] for x in nodes):locate('Show roots|Open navigation',True)
-            if any(x[0]=='Downloads' for x in read()):locate('^Downloads ',True)
+        if drawer and any(x[0]=='Downloads' for x in nodes):
+            locate('^Downloads ',True)
+            break
+        if not drawer and attempt>=2 and any('Show roots' in x[0] or 'Open navigation' in x[0] for x in nodes):
+            locate('Show roots|Open navigation',True)
+            drawer=True
         time.sleep(1)
     locate(r'^echo-qa(?:[.]wav)? ',True)
     transcript,_=locate('听到 · ',False,True)
