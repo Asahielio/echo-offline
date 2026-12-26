@@ -27,16 +27,27 @@ def locate(pattern,button=False,scroll=False):
         for text,key,bounds in nodes:
             if re.search(pattern,text+' '+key):
                 left,top,right,bottom=map(int,re.findall(r'\d+',bounds))
-                if bottom-top<8:continue
+                if bottom-top<(34 if button else 8):continue
                 print('UI',text[:68],bounds,flush=True)
                 if button:adb('shell','input','tap',(left+right)//2,(top+bottom)//2)
                 return text,bounds
-        if scroll and i==4:adb('shell','input','swipe',460,1420,460,670,420)
+        if scroll and i in (3,8):adb('shell','input','swipe',460,1420,460,670,420)
         time.sleep(0.5)
     print('UI packages',last_packages)
     print('UI controls:',[a[:32] for a,_,_ in nodes if a][:40])
     raise RuntimeError('Missing '+pattern)
 locate('开始学习|开始练习',True)
+upgrade=os.environ.get('ECHO_UPGRADE')
+if upgrade=='before':
+    locate('独立说出',True,True)
+    time.sleep(1.5)
+    adb('shell','am','force-stop',pkg)
+    adb('shell','am','start','-W','-n',pkg+'/.Main')
+    locate('^记录 ',True)
+    locate('1 次练习',False)
+    locate('独立说出',False)
+    print('PASS seeded one self-rated exercise in the previous release')
+    raise SystemExit(0)
 locate('● 跟读',True,True)
 locate('permission_allow_foreground_only_button|permission_allow_button',True)
 status,_=locate('正在录音|未检测到足够声音|麦克风未能启动|麦克风不可用|没有检测到麦克风|已停止采集|录音中断|无法启动录音|当前环境不支持录音|未获麦克风授权')
@@ -59,7 +70,7 @@ if os.environ['TAG']!='v2.1.0-beta.1':
             if any('Show roots' in x[0] or 'Open navigation' in x[0] for x in nodes):locate('Show roots|Open navigation',True)
             if any(x[0]=='Downloads' for x in read()):locate('^Downloads ',True)
         time.sleep(1)
-    locate('echo-qa',True)
+    locate(r'^echo-qa(?:[.]wav)? ',True)
     transcript,_=locate('听到 · ',False,True)
     assert 'notebook' in transcript.lower() or 'leave' in transcript.lower(),transcript
     print('PASS Android UI, SAF WAV input, local ASR output')
@@ -69,7 +80,12 @@ if os.environ['TAG']!='v2.1.0-beta.1':
     adb('shell','am','force-stop',pkg)
     adb('shell','am','start','-W','-n',pkg+'/.Main')
     locate('^记录 ',True)
-    locate('1 次练习',False)
+    if upgrade=='after':
+        locate('2 次练习',False)
+        locate('1 次独立说出',False)
+        print('PASS Android in-place upgrade retained previous exercise')
+    else:
+        locate('1 次练习',False)
     locate('notebook|leave',False,True)
     locate('重练此句',False,True)
     print('PASS Android launch and persisted practice history')

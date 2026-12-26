@@ -77,27 +77,6 @@ public final class Check extends Instrumentation {
             }
         });
     }
-    // Clean CI emulator only. No audio is saved or sent to logcat.
-    void probeInputs()throws Exception{
-        android.media.AudioRecord nativeInput=null;
-        try{
-            int mono=android.media.AudioFormat.CHANNEL_IN_MONO;
-            int pcm=android.media.AudioFormat.ENCODING_PCM_16BIT;
-            int min=android.media.AudioRecord.getMinBufferSize(16000,mono,pcm);
-            nativeInput=new android.media.AudioRecord(android.media.MediaRecorder.AudioSource.MIC,16000,mono,pcm,Math.max(min,8192));
-            nativeInput.startRecording();
-            int result=nativeInput.read(new short[1024],0,1024);
-            note("native frames "+result+" state "+nativeInput.getRecordingState());
-        }catch(Throwable e){note("native "+e.toString());}
-        finally{if(nativeInput!=null)nativeInput.release();}
-        for(String constraints:new String[]{
-            "{echoCancellation:true,noiseSuppression:true,channelCount:1}",
-            "{echoCancellation:false,noiseSuppression:false,autoGainControl:false,channelCount:1}","true"}){
-            js("window.qaDevice=null;navigator.mediaDevices.getUserMedia({audio:"+constraints+"}).then(s=>{qaDevice='opened';s.getTracks().forEach(t=>t.stop())},err=>qaDevice=String(err));true");
-            note("device "+constraints+" "+waitJS("window.qaDevice",15));
-            SystemClock.sleep(500);
-        }
-    }
     public void onStart(){
         Bundle end=new Bundle();
         try{
@@ -107,15 +86,22 @@ public final class Check extends Instrumentation {
             if(web==null)throw new IOException("Missing webview");
             waitJS("document.querySelector('#shelf button')!=null",60);
             note("boot "+js("[innerWidth,innerHeight,!!navigator.mediaDevices,typeof AudioWorkletNode,typeof speechSynthesis,typeof WebAssembly,window.isSecureContext]"));
-            if(args.getString("mode","").equals("route")){
-                probeInputs();end.putString("stream","PASS\n");finish(Activity.RESULT_OK,end);return;
-            }
             String profile=args.getString("profile","shipped");
             if(profile.equals("compact"))runOnMainSync(()->compact());
             runOnMainSync(()->{
                 int[] p=new int[2];web.getLocationOnScreen(p);
                 note("layout top="+p[1]+" height="+web.getHeight()+" window="+activity.getWindow().getDecorView().getHeight());
             });
+            boolean current="true".equals(js("!!document.getElementById('importTake')"));
+            if(current) {
+                int[] position=new int[3];
+                runOnMainSync(()->{
+                    int[] xy=new int[2];web.getLocationOnScreen(xy);
+                    position[0]=xy[1];position[1]=xy[1]+web.getHeight();
+                    position[2]=activity.getWindow().getDecorView().getHeight();
+                });
+                if(position[0]<=0||position[1]>=position[2])throw new IOException("System bar occludes WebView");
+            }
             js(new String(read("sample.js"),"UTF-8"));
             js("$('start').click()");waitJS("!$('room').hidden",6);
             if("true".equals(js("!!document.getElementById('importTake')"))){
@@ -133,6 +119,11 @@ public final class Check extends Instrumentation {
                 js("window.qaGet=navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);navigator.mediaDevices.getUserMedia=async c=>{try{let s=await qaGet(c);window.qaMic='opened';return s}catch(e){window.qaMic=String(e);throw e}};$('record').click()");
                 SystemClock.sleep(1800);note("mic "+js("[window.qaMic,$('status').textContent,!!capture,requesting]"));
                 SystemClock.sleep(5200);note("endpoint "+js("[window.qaMic,$('status').textContent,!!capture,requesting]"));
+                if(current){
+                    check("qaMic==='opened'");
+                    waitJS("!capture&&!requesting",15);
+                    check("$('status').textContent.includes('未检测到足够声音')");
+                }
                 js("reset();navigator.mediaDevices.getUserMedia=qaGet");
             }
             note("start "+SystemClock.elapsedRealtime());

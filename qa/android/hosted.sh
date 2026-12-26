@@ -7,7 +7,7 @@ raw="https://raw.githubusercontent.com/$GITHUB_REPOSITORY"
 get(){ curl -q -fsSL --proto '=https' --proto-redir '=https' --max-time 280 --retry 2 "$1" -o "$2"; }
 base="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG"
 ref="$TAG"
-if [[ "$STAGE" == candidate || "$STAGE" == routing ]];then base="$raw/$GITHUB_SHA/downloads"; ref=$GITHUB_SHA;fi
+if [[ "$STAGE" == candidate ]];then base="$raw/$GITHUB_SHA/downloads"; ref=$GITHUB_SHA;fi
 if [[ "$STAGE" == draft ]];then
   echo "$MANIFEST  SHA256SUMS" | sha256sum -c -
 else
@@ -27,6 +27,13 @@ jar="$ANDROID_HOME/platforms/android-35/android.jar"
 grep -q 'SHA-256 digest: 165a4e9b9cbfb5678df213fe1d94c50801aa1845b69889265904225d0957f925' cert
 "$bt/aapt2" dump permissions Echo-Android.apk | tee permissions
 if grep -q 'android.permission.INTERNET' permissions;then exit 1;fi
+if [[ "$TAG" == v2.1.0-beta.2 ]];then
+  test "$(grep -c 'uses-permission' permissions)" = 2
+  grep -q 'android.permission.RECORD_AUDIO' permissions
+  grep -q 'android.permission.MODIFY_AUDIO_SETTINGS' permissions
+  "$bt/aapt2" dump badging Echo-Android.apk >badging
+  grep "versionCode='212' versionName='2.1.0-beta.2'" badging
+fi
 echo "Public speech fixtures"
 get "$raw/$GITHUB_SHA/qa/fixtures/test-clean-48.zip" clips.zip
 python3 -IB fixtures.py clips.zip voices
@@ -45,18 +52,6 @@ keytool -genkeypair -alias test -keystore qa.p12 -storepass:env QA_STORE_PASS -k
 for input in Echo-Android.apk aligned.apk; do
   "$bt/apksigner" sign --ks qa.p12 --ks-pass env:QA_STORE_PASS --v4-signing-enabled false --out "qa-$input" "$input"
 done
-if [[ "$STAGE" == routing ]];then
-  mkdir -p testhost/res/drawable
-  get "$raw/$GITHUB_SHA/src/portable/AndroidManifest.xml" testhost/AndroidManifest.xml
-  get "$raw/$GITHUB_SHA/src/portable/icon.xml" testhost/res/drawable/icon.xml
-  sed -i '/uses-permission.*RECORD_AUDIO/a <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>' testhost/AndroidManifest.xml
-  unzip -q Echo-Android.apk 'assets/*' classes.dex -d testhost
-  "$bt/aapt2" compile --dir testhost/res -o testhost/res.zip
-  "$bt/aapt2" link testhost/res.zip -o testhost/raw.apk --manifest testhost/AndroidManifest.xml -I "$jar" -A testhost/assets -0 gz
-  zip -j -q testhost/raw.apk testhost/classes.dex
-  "$bt/zipalign" -f 4 testhost/raw.apk testhost/route.apk
-  "$bt/apksigner" sign --ks qa.p12 --ks-pass env:QA_STORE_PASS --v4-signing-enabled false --out testhost/probe.apk testhost/route.apk
-fi
 unset QA_STORE_PASS
 image="system-images;android-$API;google_apis;x86_64"
 [[ -c /dev/kvm ]] || { echo "KVM missing"; exit 1; }
@@ -98,9 +93,15 @@ for attempt in $(seq 1 20);do
   if device shell dumpsys window | grep -E 'mCurrentFocus=.*[Ll]auncher';then break;fi
   sleep 1
 done
-if [[ "$STAGE" == routing ]];then
-  echo 'Exercise the audio-routing test build in a fresh install'
-  device install --no-incremental testhost/probe.apk
+if [[ $API == 35 && "$TAG" == v2.1.0-beta.2 ]];then
+  get "https://github.com/$GITHUB_REPOSITORY/releases/download/v2.1.0-beta.1/Echo-Android.apk" previous.apk
+  echo "3293c527c601a23496aecf4bacb6feec7a81f40484e175f0c1428b29c8e0e865  previous.apk" | sha256sum -c -
+  device install --no-incremental previous.apk
+  device shell am start -W -n "$pkg/.Main"
+  ECHO_UPGRADE=before python3 -IB entry.py
+  device shell am force-stop "$pkg"
+  device install --no-incremental -r Echo-Android.apk
+  export ECHO_UPGRADE=after
 else
   device install --no-incremental Echo-Android.apk
 fi
@@ -108,10 +109,8 @@ device shell am start -W -n "$pkg/.Main"
 device shell dumpsys window | grep mCurrentFocus || true
 python3 -IB entry.py
 device shell am force-stop "$pkg"
-if [[ "$STAGE" != routing ]];then
-  device uninstall "$pkg"
-  device install --no-incremental qa-Echo-Android.apk
-fi
+device uninstall "$pkg"
+device install --no-incremental qa-Echo-Android.apk
 device install --no-incremental qa-aligned.apk
 device shell pm grant "$pkg" android.permission.RECORD_AUDIO
 measure(){
@@ -137,12 +136,10 @@ measure(){
   grep -q 'stream=PASS' "$profile.log" || { tail -12 "$profile.log"; device logcat -d -b crash |tail -10;exit 1; }
   python3 -IB score.py "$profile.log" voices "$count"
 }
-if [[ $STAGE == routing ]];then
-  measure verify 4 mic
-elif [[ $API == 35 ]];then
+if [[ $API == 35 ]];then
   measure shipped 48 mic
 else
-  measure shipped 4 idle
+  if [[ $STAGE == public ]];then measure shipped 48 idle;else measure shipped 4 idle;fi
 fi
 if [[ "$STAGE" == compare ]];then
   measure compact 48 bench
