@@ -1,0 +1,43 @@
+# Run only on a clean GitHub-hosted Windows VM. No access token, user profile or private media needed.
+param([Parameter(Mandatory=$true)][string]$Tag,[switch]$Candidate)
+$ErrorActionPreference='Stop'
+if($Tag -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+(-[a-z]+\.[0-9]+)?$'){ throw "Bad tag" }
+$repo=$env:GITHUB_REPOSITORY
+$commit=$env:GITHUB_SHA
+$raw="https://raw.githubusercontent.com/$repo"
+function Receive-File([string]$Uri,[string]$File) {
+    curl.exe -q --retry 3 --retry-all-errors --connect-timeout 20 --max-time 240 -fsSL --proto '=https' --proto-redir '=https' $Uri -o $File
+    if($LASTEXITCODE -ne 0){throw "Cannot download $File"}
+}
+$os=[System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString()
+$arch=if($os -eq 'Arm64'){'ARM64'}elseif($os -eq 'X64'){'x64'}else{throw "Unsupported host $os"}
+$exe="Echo-Windows-$arch.exe"
+$version=if($Candidate){$commit}else{$Tag}
+$base=if($Candidate){"$raw/$commit/downloads"}else{"https://github.com/$repo/releases/download/$Tag"}
+Write-Host "Testing $exe on $os from $base"
+Receive-File "$base/$exe" $exe
+Receive-File "$base/SHA256SUMS" "SHA256SUMS"
+Receive-File "$raw/$version/downloads/SHA256SUMS" "expected.txt"
+if((Get-FileHash expected.txt).Hash -ne (Get-FileHash SHA256SUMS).Hash){throw 'Manifest mismatch'}
+$sha=(Get-FileHash $exe).Hash.ToLowerInvariant()
+if((Get-Content SHA256SUMS) -cnotcontains "$sha  $exe"){throw "Wrong executable hash"}
+Write-Host "SHA256 OK $sha"
+foreach($name in @('sample.js','desktop.cjs','fixtures.py','score.py')){
+    Receive-File "$raw/$commit/qa/$name" $name
+}
+Receive-File "https://registry.npmjs.org/playwright-core/-/playwright-core-1.56.1.tgz" "pw.tgz"
+if((Get-FileHash pw.tgz -Algorithm SHA512).Hash -ne "86eb6b6b29f29f7d45f8189f99ef8fb3d56ae7d84ab940b3ec7d640ce701b3eda81a0b8a9164d4e746c15abb73df83945a6230a414d60f16913d7ac85e482f99"){throw "Unexpected Playwright archive"}
+New-Item -ItemType Directory -Path node_modules/playwright-core | Out-Null
+tar.exe -xzf pw.tgz -C node_modules/playwright-core --strip-components 1
+if($LASTEXITCODE -ne 0){throw 'Playwright extraction failed'}
+Receive-File "https://www.openslr.org/resources/12/test-clean.tar.gz" "test-clean.tar.gz"
+python -IB fixtures.py test-clean.tar.gz voices
+if($LASTEXITCODE -ne 0){throw 'Bad speech fixture'}
+node --version
+node desktop.cjs $exe
+$flow=$LASTEXITCODE
+if(Test-Path qa-output.log){
+    python -IB score.py qa-output.log voices
+    if($LASTEXITCODE -ne 0){throw 'Recognition benchmark failed'}
+}
+if($flow -ne 0){throw 'Desktop workflow failed'}

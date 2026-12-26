@@ -1,0 +1,58 @@
+"""WER and timing for the public test-clean subset. No speaker text in the report."""
+import re, json, statistics, math, sys
+from pathlib import Path
+
+def words(s):
+    return re.findall(r"[a-z0-9]+(?:'[a-z]+)?", s.lower().replace("’","'"))
+
+def distance(a, b):
+    prev=list(range(len(b)+1))
+    for i,x in enumerate(a,1):
+        nxt=[i]
+        for j,y in enumerate(b,1):
+            nxt.append(min(nxt[-1]+1,prev[j]+1,prev[j-1]+(x!=y)))
+        prev=nxt
+    return prev[-1]
+
+def report(log, voices, count=48):
+    data=Path(log).read_text(encoding="utf-8")
+    cases=json.loads((Path(voices)/"cases.json").read_text())[:count]
+    results=[(k,json.loads(s)) for k,s in re.findall(r"QA row ([\d-]+) (\{.*\})",data)]
+    rows=[(k,v) for k,v in results if "ms" in v and 'state' not in v]
+    if len(rows)!=count or [x[0] for x in rows]!=[x['id'] for x in cases]:
+        raise RuntimeError(f"Expected {count} direct samples in fixture order, got {len(rows)}")
+    completed=[]
+    for case,(key,r) in zip(cases,rows):
+        a,b=words(case['ref']),words(r['text'])
+        completed.append((case['group'],distance(a,b),len(a),r['ms'],case['seconds'],bool(b)))
+    for group in ['all','short','long']:
+        items=[x for x in completed if group=='all' or x[0]==group]
+        if not items:continue
+        errors=sum(x[1] for x in items)
+        total=sum(x[2] for x in items)
+        warm=sorted(x[3] for x in items if x is not completed[0])
+        audio=sum(x[4] for x in items)
+        print('SCORE',json.dumps(dict(group=group,n=len(items),nonempty=sum(x[5] for x in items),
+            exact=sum(x[1]==0 for x in items),errors=errors,words=total,werPct=round(errors*100/total,2),
+            firstMs=items[0][3],warmP50ms=statistics.median(warm) if warm else None,
+            warmP95ms=warm[math.ceil(.95*len(warm))-1] if warm else None,
+            audioSec=round(audio,3),rtf=round(sum(x[3] for x in items)/1000/audio,3))))
+    if sum(x[5] for x in completed)<count*.95 or sum(x[1] for x in completed)>sum(x[2] for x in completed)*.30:
+        raise RuntimeError("Recognition regression: empty or high-error output")
+
+def memory(log):
+    lines=Path(log).read_text().splitlines()[1:]
+    records=[s.split() for s in lines if len(s.split())==8 and s.split()[3].isdigit() and s.split()[4].isdigit()]
+    pss=[round((int(x[3])+int(x[4]))/1024,1) for x in records]
+    def seconds(t):
+        h,m,s=map(int,t.split(':'))
+        return h*3600+60*m+s
+    def cpu(x):return seconds(x[6])+seconds(x[7])
+    a,b=records[0],records[-1]
+    span=float(b[0])-float(a[0])
+    print('MEM',dict(n=len(pss),firstMiB=pss[0],peakMiB=max(pss),lastMiB=pss[-1],
+        elapsed=round(span,2),cpuSeconds=cpu(b)-cpu(a),cores=round((cpu(b)-cpu(a))/span,2) if span>0 else None))
+
+if __name__=='__main__':
+    report(sys.argv[1],sys.argv[2],int(sys.argv[3]) if len(sys.argv)>3 else 48)
+    if Path(sys.argv[1]).with_suffix('.mem').exists():memory(Path(sys.argv[1]).with_suffix('.mem'))

@@ -35,3 +35,22 @@ jobs:
             sha256sum "$file"
           done | tee actual
           diff -u <(sort expected) <(sort actual)
+  windows:
+    name: Windows / ${{ matrix.runner }} / public Release
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [windows-2025, windows-11-arm]
+    timeout-minutes: 20
+    permissions: {}
+    steps:
+      - name: Download the checksum-verified EXE and exercise offline recognition in Edge
+        env:
+          TAG: ${{ inputs.tag || 'v2.1.0-beta.1' }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          curl.exe -q -fsSL --proto '=https' --retry 3 "https://raw.githubusercontent.com/$env:GITHUB_REPOSITORY/$env:GITHUB_SHA/qa/windows.ps1" -o windows.ps1
+          if($LASTEXITCODE -ne 0){throw 'Cannot load test harness'}
+          ./windows.ps1 -Tag $env:TAG
