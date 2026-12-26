@@ -68,6 +68,12 @@ if os.environ['TAG']!='v2.1.0-beta.1':
     time.sleep(3)
     locate('^播放结束 ',False,True)
     print('PASS signed app selected 0.8x speed and finished a second listen')
+if os.environ.get('API')=='36' and os.environ['TAG']=='v2.1.0-beta.2':
+    locate('● 跟读',True,True)
+    locate('permission_deny_button$',True)
+    locate('未获麦克风授权',False,True)
+    assert 'android.permission.RECORD_AUDIO: granted=true' not in adb('shell','dumpsys','package',pkg)
+    print('PASS declined Android permission, warning shown without microphone access')
 locate('● 跟读',True,True)
 locate('permission_allow_foreground_only_button|permission_allow_button',True)
 status,_=locate('正在录音|未检测到足够声音|麦克风未能启动|麦克风不可用|没有检测到麦克风|已停止采集|录音中断|无法启动录音|当前环境不支持录音|未获麦克风授权')

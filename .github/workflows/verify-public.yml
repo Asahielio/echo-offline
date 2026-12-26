@@ -22,7 +22,7 @@ jobs:
           [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[a-z]+\.[0-9]+)?$ ]]
           repo="https://github.com/$GITHUB_REPOSITORY"
           base="$repo/releases/download/$TAG"
-          get() { curl -q -fsSL --proto '=https' --max-time 120 --retry 2 "$1" -o "$2"; }
+          get() { curl -q -fsSL --proto '=https' --proto-redir '=https' --max-time 160 --retry 5 --retry-all-errors --connect-timeout 15 "$1" -o "$2"; }
           get "$repo/releases/tag/$TAG" page.html
           grep -Fq "Echo Offline" page.html
           get "$repo/blob/$TAG/INSTALL.md" guide.html
@@ -56,14 +56,14 @@ jobs:
           if($LASTEXITCODE -ne 0){throw 'Cannot load test harness'}
           ./windows.ps1 -Tag $env:TAG
   android:
-    name: Android ${{ matrix.api }} / passive memory measurement / ${{ matrix.scenario }}
+    name: Android ${{ matrix.api }} / signed app and recovery check / ${{ matrix.scenario }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        api: [34]
-        scenario: [local, unmeasured]
+        api: [34, 36]
+        scenario: [signed, measure]
     permissions: {}
     steps:
       - name: Check the release signature, install, test permission UI and measure offline speech

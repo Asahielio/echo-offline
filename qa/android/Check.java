@@ -78,6 +78,57 @@ public final class Check extends Instrumentation {
             }
         });
     }
+    // Run only in the disposable test copy, never in an installed user's app.
+    void checkRecovery(Activity activity)throws Exception{
+        stage="renderer recovery";
+        waitJS("log.length>0 && log[0].audio && log[0].vocab==='qa check'",12);
+        boolean[] result=new boolean[1];
+        View root=activity.getWindow().getDecorView();
+        runOnMainSync(()->{
+            WebViewRenderProcess renderer=web.getWebViewRenderProcess();
+            result[0]=renderer!=null&&renderer.terminate();
+        });
+        if(!result[0])throw new IOException("Could not simulate WebView termination");
+        long limit=SystemClock.elapsedRealtime()+15000;
+        do{
+            SystemClock.sleep(150);
+            runOnMainSync(()->result[0]=find(root)==null && root.findViewWithTag("echo-retry")!=null);
+        }while(!result[0]&&SystemClock.elapsedRealtime()<limit);
+        if(!result[0])throw new IOException("Missing native recovery controls");
+        SystemClock.sleep(4500);
+        WebView original=web;
+        runOnMainSync(()->{
+            View retry=root.findViewWithTag("echo-retry");
+            result[0]=!activity.isDestroyed() && find(root)==null && retry!=null && retry.isShown() && retry.performClick();
+            web=find(root);
+        });
+        if(!result[0]||web==null||web==original)throw new IOException("Unexpected reload or retry failure");
+        waitJS("document.querySelector('#shelf button')!=null",35);
+        waitJS("log.length>0 && log[0].audio && log[0].vocab==='qa check'",12);
+        js("$('journal').click()");
+        waitJS("!!document.querySelector('#entries article')",12);
+        note("recovery PASS stopped renderer, waited for explicit retry, new view and retained history");
+        stage="rotation";
+        js("$('today').click()");
+        waitJS("!$('home').hidden",8);
+        js("$('start').click()");
+        waitJS("!$('room').hidden && !!$('en').textContent",10);
+        js("window.beforeRotate=$('en').textContent");
+        runOnMainSync(()->activity.setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE));
+        waitJS("innerWidth>innerHeight",16);
+        for(int i=0;i<2;i++){
+            if(i==1){
+                runOnMainSync(()->activity.setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT));
+                waitJS("innerWidth<innerHeight",16);
+            }
+            SystemClock.sleep(800);
+            check("document.documentElement.scrollWidth<=innerWidth+1 && !$('room').hidden && window.beforeRotate===$('en').textContent");
+            js("$('record').scrollIntoView({block:'center'})");
+            waitJS("(()=>{const b=$('record').getBoundingClientRect();return b.left>=0 && b.right<=innerWidth+1 && b.top>=-1 && b.bottom<=innerHeight+1 && b.height>=40})()",10);
+            note("layout rotated "+js("[innerWidth, innerHeight, $('record').getBoundingClientRect().height]"));
+        }
+        note("rotation PASS preserved lesson text and record control in both orientations");
+    }
     public void onStart(){
         Bundle end=new Bundle();
         try{
@@ -87,6 +138,10 @@ public final class Check extends Instrumentation {
             if(web==null)throw new IOException("Missing webview");
             waitJS("document.querySelector('#shelf button')!=null",60);
             note("boot "+js("[innerWidth,innerHeight,!!navigator.mediaDevices,typeof AudioWorkletNode,typeof speechSynthesis,typeof WebAssembly,window.isSecureContext]"));
+            if(args.getString("mode","").equals("recovery")){
+                checkRecovery(activity);
+                end.putString("stream","PASS\n");finish(Activity.RESULT_OK,end);return;
+            }
             String profile=args.getString("profile","shipped");
             if(profile.equals("compact"))runOnMainSync(()->compact());
             runOnMainSync(()->{
@@ -106,22 +161,16 @@ public final class Check extends Instrumentation {
             }
             stage="load test helpers";
             js(new String(read("sample.js"),"UTF-8"));
-            String scenario=args.getString("scenario","fresh");
-            note("layout isolated "+scenario);
-            SystemClock.sleep(3500);
-            check("!!document.getElementById('start')");
             stage="enter lesson";
             js("$('start').click()");waitJS("!$('room').hidden",6);
             if("true".equals(js("!!document.getElementById('importTake')"))){
                 stage="play bundled example";
                 check("document.documentElement.scrollWidth<=innerWidth+1");
-                String speed=scenario.equals("normal")?"1":".8";
-                note("demo start speed="+speed);
-                js("$('speed').value='"+speed+"';$('listen').click()");
-                waitJS("!!activeAudio&&activeAudio.currentTime>0&&activeAudio.playbackRate==="+speed,8);
+                js("$('speed').value='.8';$('listen').click()");
+                waitJS("!!activeAudio&&activeAudio.currentTime>0&&activeAudio.playbackRate===.8",8);
                 waitJS("!activeAudio&&$('status').textContent==='播放结束'",10);
                 js("$('speed').value='1'");
-                note("demo offline playback "+speed+"x PASS");
+                note("demo offline playback 0.8x PASS");
             }
             String mode=args.getString("mode","short");
             int count=Integer.parseInt(args.getString("count","3"));

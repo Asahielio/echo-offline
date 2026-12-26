@@ -89,6 +89,7 @@ jobs:
           if($LASTEXITCODE -ne 0){throw 'Cannot load test harness'}
           ./windows.ps1 -Tag $env:TAG -Draft
   android:
+    name: Android ${{ matrix.api }} / ${{ matrix.scenario }}
     needs: prepare
     permissions:
       contents: read
@@ -98,6 +99,7 @@ jobs:
       fail-fast: false
       matrix:
         api: [34, 35, 36]
+        scenario: [signed, measure]
     steps:
       - name: Download the original signed APK from the draft
         env:
@@ -106,6 +108,7 @@ jobs:
       - name: Exercise signed install, permissions and WebView recognition
         env:
           STAGE: draft
+          SCENARIO: ${{ matrix.scenario }}
           MANIFEST: ${{ needs.prepare.outputs.manifest }}
           API: ${{ matrix.api }}
         run: |

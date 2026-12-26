@@ -34,7 +34,7 @@ lipo -create Echo-darwin-arm64 Echo-darwin-amd64 -output "$APP/MacOS/Echo"
 python3 -B - <<'PY'
 import plistlib
 with open("Echo.app/Contents/Info.plist","wb") as f:
- plistlib.dump(dict(CFBundleExecutable='Echo',CFBundleIdentifier='app.echo.offline.practice',CFBundleName='Echo',CFBundlePackageType='APPL',CFBundleVersion='211',CFBundleShortVersionString='2.1.0',LSMinimumSystemVersion='13.0',LSUIElement=True),f)
+ plistlib.dump(dict(CFBundleExecutable='Echo',CFBundleIdentifier='app.echo.offline.practice',CFBundleName='Echo',CFBundlePackageType='APPL',CFBundleVersion='213',CFBundleShortVersionString='2.1.0',LSMinimumSystemVersion='13.0',LSUIElement=True),f)
 PY
 codesign --force -s - Echo.app
 codesign --verify --strict --verbose Echo.app

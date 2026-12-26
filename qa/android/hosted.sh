@@ -3,6 +3,7 @@
 set -euo pipefail
 [[ $GITHUB_ACTIONS == true && $RUNNER_OS == Linux && "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[a-z]+\.[0-9]+)?$ ]]
 [[ $API =~ ^(34|35|36)$ ]]
+[[ $SCENARIO =~ ^(signed|measure)$ ]]
 raw="https://raw.githubusercontent.com/$GITHUB_REPOSITORY"
 get(){ curl -q -fsSL --proto '=https' --proto-redir '=https' --max-time 280 --retry 5 --retry-all-errors --connect-timeout 15 "$1" -o "$2"; }
 base="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG"
@@ -18,9 +19,6 @@ else
   cmp expected SHA256SUMS
 fi
 grep '  Echo-Android.apk$' SHA256SUMS | sha256sum -c -
-for f in android/Check.java android/AndroidManifest.xml android/entry.py sample.js fixtures.py score.py;do
-  get "$raw/$GITHUB_SHA/qa/$f" "$(basename "$f")"
-done
 bt="$ANDROID_HOME/build-tools/35.0.0"
 jar="$ANDROID_HOME/platforms/android-35/android.jar"
 "$bt/apksigner" verify --print-certs Echo-Android.apk | tee cert
@@ -32,27 +30,34 @@ if [[ "$TAG" == v2.1.0-beta.2 ]];then
   grep -q 'android.permission.RECORD_AUDIO' permissions
   grep -q 'android.permission.MODIFY_AUDIO_SETTINGS' permissions
   "$bt/aapt2" dump badging Echo-Android.apk >badging
-  grep "versionCode='212' versionName='2.1.0-beta.2'" badging
+  grep "versionCode='213' versionName='2.1.0-beta.2'" badging
 fi
-echo "Public speech fixtures"
-get "$raw/$GITHUB_SHA/qa/fixtures/test-clean-48.zip" clips.zip
-python3 -IB fixtures.py clips.zip voices
-cp sample.js voices/
-# Android Instrumentation requires matching signatures. The release itself is tested first.
-# Use a one-run key for the instrumented pass. Never publish this key or the test APK.
-mkdir classes dex
-javac -encoding UTF-8 -proc:none --release 8 -classpath "$jar" -d classes Check.java
-"$bt/d8" --min-api 28 --lib "$jar" --output dex classes/app/echo/offline/qa/*.class
-"$bt/aapt2" link -o qa.apk --manifest AndroidManifest.xml -I "$jar" -A voices
-zip -q -j qa.apk dex/classes.dex
-"$bt/zipalign" -f 4 qa.apk aligned.apk
-export QA_STORE_PASS
-QA_STORE_PASS=$(openssl rand -hex 24)
-keytool -genkeypair -alias test -keystore qa.p12 -storepass:env QA_STORE_PASS -keyalg RSA -keysize 2048 -validity 2 -dname 'CN=Temporary UI fixture'
-for input in Echo-Android.apk aligned.apk; do
-  "$bt/apksigner" sign --ks qa.p12 --ks-pass env:QA_STORE_PASS --v4-signing-enabled false --out "qa-$input" "$input"
-done
-unset QA_STORE_PASS
+if [[ "$SCENARIO" == signed ]];then
+  get "$raw/$GITHUB_SHA/qa/android/entry.py" entry.py
+else
+  for f in android/Check.java android/AndroidManifest.xml sample.js fixtures.py score.py;do
+    get "$raw/$GITHUB_SHA/qa/$f" "$(basename "$f")"
+  done
+  echo "Public speech fixtures"
+  get "$raw/$GITHUB_SHA/qa/fixtures/test-clean-48.zip" clips.zip
+  python3 -IB fixtures.py clips.zip voices
+  cp sample.js voices/
+  # Android Instrumentation requires matching signatures. The original signature is tested on a separate AVD.
+  # Use a one-run key for the instrumented pass. Never publish this key or the test APK.
+  mkdir classes dex
+  javac -encoding UTF-8 -proc:none --release 8 -classpath "$jar" -d classes Check.java
+  "$bt/d8" --min-api 28 --lib "$jar" --output dex classes/app/echo/offline/qa/*.class
+  "$bt/aapt2" link -o qa.apk --manifest AndroidManifest.xml -I "$jar" -A voices
+  zip -q -j qa.apk dex/classes.dex
+  "$bt/zipalign" -f 4 qa.apk aligned.apk
+  export QA_STORE_PASS
+  QA_STORE_PASS=$(openssl rand -hex 24)
+  keytool -genkeypair -alias test -keystore qa.p12 -storepass:env QA_STORE_PASS -keyalg RSA -keysize 2048 -validity 2 -dname 'CN=Temporary UI fixture'
+  for input in Echo-Android.apk aligned.apk; do
+    "$bt/apksigner" sign --ks qa.p12 --ks-pass env:QA_STORE_PASS --v4-signing-enabled false --out "qa-$input" "$input"
+  done
+  unset QA_STORE_PASS
+fi
 image="system-images;android-$API;google_apis;x86_64"
 [[ -c /dev/kvm ]] || { echo "KVM missing"; exit 1; }
 # Only the current hosted runner user needs access, only during this ephemeral job.
@@ -74,8 +79,7 @@ printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-%s\n' "$avd" "$API" > "$
 "$ANDROID_HOME/emulator/emulator" -list-avds |grep -Fx echo_qa
 export ANDROID_SERIAL=emulator-5554 ECHO_ADB="$ANDROID_HOME/platform-tools/adb"
 device(){ "$ECHO_ADB" -s "$ANDROID_SERIAL" "$@"; }
-audio=(-no-audio)
-"$ANDROID_HOME/emulator/emulator" -avd echo_qa -port 5554 -gpu swiftshader -no-snapshot -no-window -no-boot-anim "${audio[@]}" -cores 2 -memory 3072 >boot.log 2>&1 &
+"$ANDROID_HOME/emulator/emulator" -avd echo_qa -port 5554 -gpu swiftshader -no-snapshot -no-window -no-boot-anim -no-audio -cores 2 -memory 3072 >boot.log 2>&1 &
 emu=$!
 diagnose(){
   # This only runs on a disposable clean AVD. Do not include the audio signal or a full device log.
@@ -108,25 +112,29 @@ done
 sleep 6
 echo "WebView scenario $SCENARIO"
 if [[ "$SCENARIO" == signed ]];then
-if [[ $API == 35 && "$TAG" == v2.1.0-beta.2 ]];then
-  get "https://github.com/$GITHUB_REPOSITORY/releases/download/v2.1.0-beta.1/Echo-Android.apk" previous.apk
-  echo "3293c527c601a23496aecf4bacb6feec7a81f40484e175f0c1428b29c8e0e865  previous.apk" | sha256sum -c -
-  device install --no-incremental previous.apk
+  if [[ $API == 35 && "$TAG" == v2.1.0-beta.2 ]];then
+    get "https://github.com/$GITHUB_REPOSITORY/releases/download/v2.1.0-beta.1/Echo-Android.apk" previous.apk
+    echo "3293c527c601a23496aecf4bacb6feec7a81f40484e175f0c1428b29c8e0e865  previous.apk" | sha256sum -c -
+    device install --no-incremental previous.apk
+    device shell am start -W -n "$pkg/.Main"
+    ECHO_UPGRADE=before python3 -IB entry.py
+    device shell am force-stop "$pkg"
+    device install --no-incremental -r Echo-Android.apk
+    export ECHO_UPGRADE=after
+  else
+    device install --no-incremental Echo-Android.apk
+  fi
   device shell am start -W -n "$pkg/.Main"
-  ECHO_UPGRADE=before python3 -IB entry.py
+  device shell dumpsys window | grep mCurrentFocus || true
+  python3 -IB entry.py
   device shell am force-stop "$pkg"
-  device install --no-incremental -r Echo-Android.apk
-  export ECHO_UPGRADE=after
-else
-  device install --no-incremental Echo-Android.apk
-fi
-device shell am start -W -n "$pkg/.Main"
-device shell dumpsys window | grep mCurrentFocus || true
-python3 -IB entry.py
-device shell am force-stop "$pkg"
-echo 'Signed app exit reasons'
-device shell dumpsys activity exit-info "$pkg" | grep -E 'reason=|status=' |head -10 || true
-exit 0
+  device shell dumpsys activity exit-info "$pkg" >exit.log
+  if grep -E 'reason=(4|5|6) |reason=2 .*status=11' exit.log;then
+    echo 'Unexpected app or renderer exit during signed test'
+    exit 1
+  fi
+  echo 'PASS signed APK exit history'
+  exit 0
 fi
 # Clean install on a dedicated AVD, no transition between unrelated test signatures.
 device install --no-incremental qa-Echo-Android.apk
@@ -135,9 +143,8 @@ device shell pm grant "$pkg" android.permission.RECORD_AUDIO
 measure(){
   local profile=$1 count=$2 mode=$3
   echo "WebView test $profile, $mode ($count)"
-  device shell am instrument -w -r -e scenario "$SCENARIO" -e mode "$mode" -e profile "$profile" -e count "$count" app.echo.offline.qa/.Check >"$profile.log" &
+  device shell am instrument -w -r -e mode "$mode" -e profile "$profile" -e count "$count" app.echo.offline.qa/.Check >"$profile.log" &
   local pid=$!
-  if [[ "$SCENARIO" != unmeasured ]];then
   # Android 14 WebView: do not dispatch a Binder memory dump callback inside the renderer.
   device shell dumpsys meminfo -h |grep -F -- "--local" || true
   echo "t pid renderer appPssKiB webPssKiB availableKiB appCPU webCPU" >"$profile.mem"
@@ -153,11 +160,9 @@ measure(){
     fi' >>"$profile.mem"
     sleep 3
   done
-  fi
   wait "$pid"
   grep -E 'QA (boot|start|end|demo|history|released|mic|endpoint|layout|profile)|INSTRUMENTATION_RESULT' "$profile.log" || true
   grep -q 'stream=PASS' "$profile.log" || { tail -12 "$profile.log";exit 1; }
-  if [[ -f "$profile.mem" ]];then head -4 "$profile.mem";fi
   python3 -IB score.py "$profile.log" voices "$count"
 }
 if [[ $API == 35 ]];then
@@ -165,7 +170,9 @@ if [[ $API == 35 ]];then
 else
   if [[ $STAGE == public ]];then measure shipped 48 idle;else measure shipped 4 idle;fi
 fi
-if [[ "$STAGE" == compare ]];then
-  measure compact 48 bench
+if [[ "$TAG" == v2.1.0-beta.2 ]];then
+  # Separate run so the intentional renderer shutdown cannot affect the timing samples.
+  device shell am instrument -w -r -e mode recovery app.echo.offline.qa/.Check | tee recovery.log
+  grep -q 'QA recovery PASS' recovery.log
+  grep -q 'stream=PASS' recovery.log
 fi
-
