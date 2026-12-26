@@ -134,6 +134,25 @@ if device shell ip route show table all |grep -E '^default .*dev (wlan|rmnet|eth
 fi
 echo "WebView scenario $SCENARIO"
 if [[ "$SCENARIO" == signed ]];then
+  if [[ "$API" == 31 ]];then
+    # WebView 91 may lose its nodes when accessibility toggles after every dump.
+    # The observer instruments itself, with no app permissions, on this empty AVD only.
+    get "$raw/$GITHUB_SHA/qa/android/Observe.java" Observe.java
+    get "$raw/$GITHUB_SHA/qa/android/ObserveManifest.xml" ObserveManifest.xml
+    mkdir observer odex
+    javac -encoding UTF-8 -proc:none --release 8 -classpath "$jar" -d observer Observe.java
+    "$bt/d8" --min-api 28 --lib "$jar" --output odex observer/app/echo/offline/observe/*.class
+    "$bt/aapt2" link -o observer.apk --manifest ObserveManifest.xml -I "$jar"
+    zip -q -j observer.apk odex/classes.dex
+    "$bt/zipalign" -f 4 observer.apk ob-aligned.apk
+    export QA_STORE_PASS
+    QA_STORE_PASS=$(openssl rand -hex 24)
+    keytool -genkeypair -alias test -keystore observer.p12 -storepass:env QA_STORE_PASS -keyalg RSA -keysize 2048 -validity 2 -dname 'CN=Temporary observer'
+    "$bt/apksigner" sign --ks observer.p12 --ks-pass env:QA_STORE_PASS --v4-signing-enabled false --out ob-signed.apk ob-aligned.apk
+    unset QA_STORE_PASS
+    device install --no-incremental ob-signed.apk
+    export ECHO_STABLE_TREE=1
+  fi
   if [[ $API == 35 && "$TAG" == v2.1.0-beta.2 ]];then
     get "https://github.com/$GITHUB_REPOSITORY/releases/download/v2.1.0-beta.1/Echo-Android.apk" previous.apk
     echo "3293c527c601a23496aecf4bacb6feec7a81f40484e175f0c1428b29c8e0e865  previous.apk" | sha256sum -c -
@@ -183,7 +202,7 @@ measure(){
     sleep 3
   done
   wait "$pid"
-  grep -E 'QA (boot|policy|start|end|demo|history|released|mic|endpoint|layout|profile)|INSTRUMENTATION_RESULT' "$profile.log" || true
+  grep -E 'QA (boot|policy|selected|start|end|demo|history|released|mic|endpoint|layout|profile)|INSTRUMENTATION_RESULT' "$profile.log" || true
   grep -q 'stream=PASS' "$profile.log" || { tail -12 "$profile.log";exit 1; }
   if [[ $mode == snr15 ]];then
     python3 -IB score.py "$profile.log" voices "$count" --snr15

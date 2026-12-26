@@ -28,9 +28,41 @@ def read():
     last_packages=sorted({x.get("package","") for x in root.iter("node")})
     return [(x.get('text','') or x.get('content-desc',''),x.get('resource-id',''),x.get('bounds',''))
             for x in root.iter('node') if x.get('package','') in [pkg,'com.android.permissioncontroller','com.google.android.permissioncontroller','com.google.android.documentsui','com.android.documentsui']]
+def observer():
+    import atexit,json,threading,queue
+    assert os.environ['GITHUB_ACTIONS']=='true' and os.environ['ANDROID_SERIAL']=='emulator-5554'
+    target='app.echo.offline.observe'
+    proc=subprocess.Popen([os.environ['ECHO_ADB'],'-s',os.environ['ANDROID_SERIAL'],'shell','am','instrument','-w','-r',target+'/.Observe'],
+                          stdout=subprocess.PIPE,encoding='utf-8',errors='replace')
+    def close():
+        try:adb('shell','am','force-stop',target)
+        finally:
+            if proc.poll() is None:proc.terminate()
+    atexit.register(close)
+    rows=queue.Queue(maxsize=2)
+    def consume():
+        for line in proc.stdout:
+            if 'stream=TREE ' not in line:continue
+            r=json.loads(line.split('stream=TREE ',1)[1])
+            if rows.full():
+                try:rows.get_nowait()
+                except queue.Empty:pass
+            rows.put((time.monotonic(),r))
+    threading.Thread(target=consume,daemon=True).start()
+    def fresh():
+        global last_packages
+        after=time.monotonic()+.18
+        while True:
+            t,row=rows.get(timeout=15)
+            if t>=after:
+                last_packages=[row['package']]
+                return row['nodes']
+    return fresh
+if os.environ.get('ECHO_STABLE_TREE')=='1':
+    read=observer()
 def locate(pattern,button=False,scroll=False):
     nodes=[]
-    for i in range(16):
+    for i in range(38 if os.environ.get('ECHO_STABLE_TREE') else 16):
         try:nodes=read()
         except (ET.ParseError,subprocess.SubprocessError):
             time.sleep(1);continue
@@ -38,7 +70,6 @@ def locate(pattern,button=False,scroll=False):
             print('Visible UI packages',last_packages,flush=True)
             if '开始练习' in pattern and any('launcher' in p for p in last_packages):
                 adb('shell','am','start','-W','-n',pkg+'/.Main')
-        if os.environ.get('API')=='31' and i in (1,4,8,12):print('A11y',len(nodes),[x[:30] for x,_,_ in nodes if x][:24],flush=True)
         for text,key,bounds in nodes:
             if re.search(pattern,text+' '+key):
                 left,top,right,bottom=map(int,re.findall(r'\d+',bounds))
@@ -46,7 +77,7 @@ def locate(pattern,button=False,scroll=False):
                 print('UI',text[:68],bounds,flush=True)
                 if button:adb('shell','input','tap',(left+right)//2,(top+bottom)//2)
                 return text,bounds
-        if scroll and len(nodes)>3 and i in (3,8):adb('shell','input','swipe',460,1420,460,670,420)
+        if scroll and len(nodes)>3 and i in (4,10):adb('shell','input','swipe',460,1420,460,670,420)
         time.sleep(0.5)
     print('UI packages',last_packages)
     print('UI controls:',[a[:32] for a,_,_ in nodes if a][:40])

@@ -56,7 +56,9 @@ public final class Check extends Instrumentation {
     }
     // Test-only worker context check on a fresh emulator. No files or network resources are read.
     void workerPolicy()throws Exception{
-        WebViewClient previous=web.getWebViewClient();
+        WebViewClient[] owner=new WebViewClient[1];
+        runOnMainSync(()->owner[0]=web.getWebViewClient());
+        WebViewClient previous=owner[0];
         final String base="https://appassets.androidplatform.net/";
         runOnMainSync(()->web.setWebViewClient(new WebViewClient(){
             public WebResourceResponse shouldInterceptRequest(WebView view,WebResourceRequest r){
@@ -83,7 +85,12 @@ public final class Check extends Instrumentation {
                "w.onerror=e=>{qaPolicy[k]='worker-error';w.terminate()}}catch(e){qaPolicy[k]=String(e)}}true");
             SystemClock.sleep(3200);
             note("policy "+js("qaPolicy"));
-            js("qaFrame.remove();delete window.qaPolicy;delete window.qaFrame;true");
+            note("selected "+js("(()=>{const Native=window.Worker;"+
+                 "for(const key of ['page-classic','page-module','frame-classic','frame-module']){"+
+                 "if(qaPolicy[key]?.wasm!==true||qaPolicy[key]?.bind!==true)continue;"+
+                 "const [realm,type]=key.split('-');const W=realm==='page'?Native:qaFrame.contentWindow.Worker;"+
+                 "window.Worker=function(url,options){if(url!=='/worker.js')return new Native(url,options);return new W(url,{type})};return key"+
+                 "}return 'none'})()"));
         }finally{runOnMainSync(()->web.setWebViewClient(previous));}
     }
     volatile boolean patched;

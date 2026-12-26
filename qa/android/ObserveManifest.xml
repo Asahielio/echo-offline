@@ -1,0 +1,5 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="app.echo.offline.observe">
+ <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="35"/>
+ <application android:label="Echo UI observer" android:allowBackup="false" />
+ <instrumentation android:name=".Observe" android:targetPackage="app.echo.offline.observe" />
+</manifest>
