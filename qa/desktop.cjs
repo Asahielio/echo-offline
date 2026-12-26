@@ -4,6 +4,7 @@ const fs=require('node:fs'), path=require('node:path'), os=require('node:os');
 const assert=require('node:assert/strict');
 const {spawn}=require('node:child_process');
 const {chromium}=require('playwright-core');
+const checks=require('./extras.cjs');
 const base='http://127.0.0.1:43627/', win=process.platform==='win32';
 const fixtures=JSON.parse(fs.readFileSync('voices/cases.json'));
 const count=Number(process.env.ECHO_CASES||48);
@@ -44,7 +45,8 @@ async function prepare(){
 function memory(cdp,server){
  let pending=false,peak=0,ticks=0,serverPeak=0;
  async function take(){
-  if(!win||pending)return;
+  if(!win)return;
+  while(pending)await wait(40);
   pending=true;
   try{
    const {processInfo}=await cdp.send('SystemInfo.getProcessInfo');
@@ -100,9 +102,12 @@ async function main(){
   await p.goto(base);await p.waitForSelector('#shelf button');
   assert(await p.evaluate(()=>navigator.mediaDevices&&!!window.AudioWorkletNode&&window.isSecureContext));
   await p.locator('#start').click();await p.waitForSelector('#room');
+  const current=(await p.locator('#importTake').count())>0;
+  if(process.env.ECHO_TARGET&&process.env.ECHO_TARGET!=='v2.1.0-beta.1')assert(current,'outdated installer');
+  if(current)await checks.verifyEntry(p);
   await p.evaluate(sample);
   const before=await mem.take();
-  timer=setInterval(()=>mem.take(),2000);
+  timer=setInterval(()=>mem.take(),3500);
   const cpu=async()=>Object.fromEntries((await cdp.send('SystemInfo.getProcessInfo')).processInfo.map(r=>[r.id,r.cpuTime]));
   const c0=await cpu(), t0=Date.now();
   for(let i=0;i<count;i++){
@@ -163,7 +168,8 @@ async function main(){
   assert(await p.evaluate(()=>!model&&!cancelLocal&&!!take));
   console.log('PASS adaptive layouts and low-power capture with no active recognizer');
   await p.click('#discard');
-  const final=await mem.take();clearInterval(timer);
+  if(current)await checks.verifyFile(p,wav,mem);
+  clearInterval(timer);const final=await mem.take();
   json('MEM',{before,final,...mem.result()});if(win)assert(mem.result().sampleCount>=2);
   assert.deepEqual(errors,[]);assert.deepEqual(external,[]);
   console.log('PASS no page errors or external application requests');

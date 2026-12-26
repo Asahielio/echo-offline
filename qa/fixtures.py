@@ -1,10 +1,21 @@
-"""Pick one deterministic short utterance per speaker. Reads only data from the official test-clean archive."""
+"""Pick one deterministic short utterance per speaker. Accepts the pinned full archive or our pinned ZIP subset."""
 from pathlib import Path
-import hashlib,json,tarfile,sys,re
+import hashlib,json,tarfile,sys,re,zipfile
 def select(archive,output):
     h=hashlib.sha256()
     with open(archive,'rb') as f:
         for b in iter(lambda:f.read(1024*512),b''):h.update(b)
+    if h.hexdigest()=="8d1340d984ed176d90fd01c32cfd6cca059b2f9a4aef6522d15e7ae30afcd6fc":
+        out=Path(output)
+        out.mkdir(exist_ok=True)
+        with zipfile.ZipFile(archive) as data:
+            for m in data.infolist():
+                assert re.fullmatch(r"([0-9-]+[.]flac|cases[.]json)",m.filename) and m.file_size<500000
+                (out/m.filename).write_bytes(data.read(m))
+        rows=json.loads((out/"cases.json").read_text())
+        assert len(rows)==48
+        print("Pinned test-clean excerpt set:",len(rows),"utterances, 40 speakers")
+        return
     if h.hexdigest()!='39fde525e59672dc6d1551919b1478f724438a95aa55f874b576be21967e6c23':raise ValueError('Unexpected test-clean archive')
     out=Path(output)
     out.mkdir(exist_ok=True)

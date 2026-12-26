@@ -24,8 +24,8 @@ grep -q 'SHA-256 digest: 165a4e9b9cbfb5678df213fe1d94c50801aa1845b69889265904225
 "$bt/aapt2" dump permissions Echo-Android.apk | tee permissions
 if grep -q 'android.permission.INTERNET' permissions;then exit 1;fi
 echo "Public speech fixtures"
-get https://www.openslr.org/resources/12/test-clean.tar.gz test-clean.tar.gz
-python3 -IB fixtures.py test-clean.tar.gz voices
+get "$raw/$GITHUB_SHA/qa/fixtures/test-clean-48.zip" clips.zip
+python3 -IB fixtures.py clips.zip voices
 cp sample.js voices/
 # Android Instrumentation requires matching signatures. The release itself is tested first.
 # Use a one-run key for the instrumented pass. Never publish this key or the test APK.
@@ -46,8 +46,14 @@ image="system-images;android-$API;google_apis;x86_64"
 [[ -c /dev/kvm ]] || { echo "KVM missing"; exit 1; }
 # Only the current hosted runner user needs access, only during this ephemeral job.
 if [[ ! -w /dev/kvm ]];then sudo setfacl -m "u:$(id -un):rw" /dev/kvm;fi
-sdkmanager --install "emulator" "$image" </dev/null > sdk.log || { tail -15 sdk.log;exit 1; }
-echo no | avdmanager create avd -n echo_qa -k "$image" --device pixel_6
+tools="$ANDROID_HOME/cmdline-tools/latest/bin"
+if [[ ! -x "$tools/sdkmanager" ]];then
+  tools=$(dirname "$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f|sort -V|tail -1)")
+fi
+test -x "$tools/avdmanager"
+"$tools/sdkmanager" --version
+"$tools/sdkmanager" --install "emulator" "$image" </dev/null > sdk.log || { tail -15 sdk.log;exit 1; }
+echo no | "$tools/avdmanager" create avd -n echo_qa -k "$image" --device pixel_6
 export ANDROID_SERIAL=emulator-5554 ECHO_ADB="$ANDROID_HOME/platform-tools/adb"
 device(){ "$ECHO_ADB" -s "$ANDROID_SERIAL" "$@"; }
 "$ANDROID_HOME/emulator/emulator" -avd echo_qa -port 5554 -gpu swiftshader_indirect -no-snapshot -no-window -no-boot-anim -no-audio -cores 2 -memory 3072 >boot.log 2>&1 &

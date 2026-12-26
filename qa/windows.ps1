@@ -22,7 +22,7 @@ if((Get-FileHash expected.txt).Hash -ne (Get-FileHash SHA256SUMS).Hash){throw 'M
 $sha=(Get-FileHash $exe).Hash.ToLowerInvariant()
 if((Get-Content SHA256SUMS) -cnotcontains "$sha  $exe"){throw "Wrong executable hash"}
 Write-Host "SHA256 OK $sha"
-foreach($name in @('sample.js','desktop.cjs','fixtures.py','score.py')){
+foreach($name in @('sample.js','desktop.cjs','extras.cjs','fixtures.py','score.py')){
     Receive-File "$raw/$commit/qa/$name" $name
 }
 Receive-File "https://registry.npmjs.org/playwright-core/-/playwright-core-1.56.1.tgz" "pw.tgz"
@@ -30,10 +30,11 @@ if((Get-FileHash pw.tgz -Algorithm SHA512).Hash -ne "86eb6b6b29f29f7d45f8189f99e
 New-Item -ItemType Directory -Path node_modules/playwright-core | Out-Null
 tar.exe -xzf pw.tgz -C node_modules/playwright-core --strip-components 1
 if($LASTEXITCODE -ne 0){throw 'Playwright extraction failed'}
-Receive-File "https://www.openslr.org/resources/12/test-clean.tar.gz" "test-clean.tar.gz"
-python -IB fixtures.py test-clean.tar.gz voices
+Receive-File "$raw/$commit/qa/fixtures/test-clean-48.zip" "clips.zip"
+python -IB fixtures.py clips.zip voices
 if($LASTEXITCODE -ne 0){throw 'Bad speech fixture'}
 node --version
+$env:ECHO_TARGET=$Tag
 node desktop.cjs $exe
 $flow=$LASTEXITCODE
 if(Test-Path qa-output.log){
