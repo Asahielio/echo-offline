@@ -7,7 +7,10 @@ import android.os.Bundle;
 import android.os.Build;
 import android.view.*;
 import android.widget.FrameLayout;
-import android.widget.Toast;
+import android.widget.Button;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
 import android.webkit.*;
 import java.util.*;
 import java.io.*;
@@ -40,21 +43,73 @@ public final class Main extends Activity {
    window.setNavigationBarColor(0xfff6f6f0);
    window.getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
   }
-  web=new WebView(this);
-  host.addView(web,new FrameLayout.LayoutParams(-1,-1));
   setContentView(host);
   host.requestApplyInsets();
+  openPractice(host);
+ }
+ private int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
+ private TextView label(String text,int size,int color){
+  TextView t=new TextView(this);
+  t.setText(text);t.setTextSize(size);t.setTextColor(color);t.setLineSpacing(dp(3),1f);
+  return t;
+ }
+ private void showRecovery(FrameLayout host,boolean crashed){
+  // A damaged renderer must never trigger an automatic reload loop.
+  ScrollView page=new ScrollView(this);
+  page.setFillViewport(true);
+  LinearLayout box=new LinearLayout(this);
+  box.setOrientation(LinearLayout.VERTICAL);
+  box.setGravity(Gravity.CENTER_VERTICAL);
+  box.setPadding(dp(24),dp(24),dp(24),dp(24));
+  TextView brand=label("Echo  ·  英语跟读",14,0xff506660);
+  TextView title=label(crashed?"练习页意外关闭":"练习页已暂停",26,0xff192d29);
+  title.setTypeface(null,android.graphics.Typeface.BOLD);
+  title.setAccessibilityHeading(true);
+  title.setPadding(0,dp(12),0,dp(10));
+  TextView hint=label("已保存的记录可以重新打开查看，未保存的录音可能丢失。若反复出现，请先关闭其他应用，或更新系统 WebView。",16,0xff354b45);
+  hint.setPadding(0,0,0,dp(22));
+  Button retry=new Button(this);
+  retry.setText("重新打开练习页");
+  retry.setTag("echo-retry");
+  retry.setTextColor(0xffffffff);
+  retry.setMinHeight(dp(52));
+  retry.setBackgroundTintList(android.content.res.ColorStateList.valueOf(0xff192d29));
+  retry.setOnClickListener(v->{
+   if(web==null&&resumed&&!isFinishing()&&!isDestroyed()){
+    v.setEnabled(false);
+    openPractice(host);
+   }
+  });
+  Button close=new Button(this,null,android.R.attr.borderlessButtonStyle);
+  close.setText("退出");close.setMinHeight(dp(48));close.setTextColor(0xff192d29);
+  close.setOnClickListener(v->finish());
+  box.addView(brand);box.addView(title);box.addView(hint);
+  box.addView(retry,-1,-2);box.addView(close,-1,-2);
+  page.addView(box,-1,-2);
+  page.addOnLayoutChangeListener((v,l,t,r,b,oldL,oldT,oldR,oldB)->{
+   int inset=Math.max(0,(r-l-dp(490))/2);
+   if(v.getPaddingLeft()!=inset)v.setPadding(inset,0,inset,0);
+  });
+  host.addView(page,new FrameLayout.LayoutParams(-1,-1));
+  title.announceForAccessibility(title.getText());
+ }
+ private void openPractice(FrameLayout host){
+  host.removeAllViews();
+  web=new WebView(this);
+  host.addView(web,new FrameLayout.LayoutParams(-1,-1));
   WebSettings s=web.getSettings();
   s.setJavaScriptEnabled(true);s.setDomStorageEnabled(true);
   s.setAllowFileAccess(false);s.setAllowContentAccess(false);s.setBlockNetworkLoads(true);
   s.setMediaPlaybackRequiresUserGesture(false);
   web.setWebViewClient(new WebViewClient(){
    public boolean onRenderProcessGone(WebView v,RenderProcessGoneDetail d){
+    if(v!=web)return true;
+    web=null;
     cancelPermission();
+    if(file!=null){ValueCallback<Uri[]> old=file;file=null;old.onReceiveValue(null);}
     if(v.getParent() instanceof ViewGroup)((ViewGroup)v.getParent()).removeView(v);
-    v.destroy();web=null;
-    Toast.makeText(Main.this,"练习页已关闭，正在重新打开。未保存的练习可能丢失。",Toast.LENGTH_LONG).show();
-    recreate();
+    v.destroy();
+    if(!isFinishing()&&!isDestroyed())showRecovery(host,d.didCrash());
     return true;
    }
    public boolean shouldOverrideUrlLoading(WebView view,WebResourceRequest req){return true;}
