@@ -166,7 +166,15 @@ if os.environ['TAG']!='v2.1.0-beta.1':
     adb('shell','am','start','-W','-n',pkg+'/.Main')
     _,bounds=locate('^记录 ',True)
     if int(os.environ['API'])>=34:
-        assert int(re.findall(r'\d+',bounds)[1])>=128,'Journal overlaps the test device status bar'
+        top=128
+        if os.getenv('ECHO_SMALL')=='1':
+            lines=adb('shell','dumpsys','window','displays').splitlines()
+            bars=[line for line in lines if 'type=statusBars' in line and 'frame=' in line]
+            heights=[int(h) for line in bars for h in re.findall(r'frame=\[0,0\]\[720,(\d+)\]',line)]
+            assert heights and 0<max(heights)<300, [b[:140] for b in bars[:2]]
+            top=max(heights)
+            print('Measured top inset',top)
+        assert int(re.findall(r'\d+',bounds)[1])>=top,'Journal overlaps the test device status bar'
     if upgrade=='after':
         locate('2 次练习',False)
         locate('1 次独立说出',False)

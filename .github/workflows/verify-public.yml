@@ -15,6 +15,7 @@ on:
 permissions: {}
 jobs:
   anonymous:
+    if: "!contains(github.event.head_commit.message, '[android-small]')"
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -61,7 +62,7 @@ jobs:
             node --unhandled-rejections=strict qa/lifecycle.cjs
           fi
   windows:
-    if: "!contains(github.event.head_commit.message, '[android-samples]')"
+    if: "!contains(github.event.head_commit.message, '[android-samples]') && !contains(github.event.head_commit.message, '[android-small]')"
     name: Windows / ${{ matrix.runner }} / public Release
     runs-on: ${{ matrix.runner }}
     strategy:
@@ -81,6 +82,7 @@ jobs:
           if($LASTEXITCODE -ne 0){throw 'Cannot load test harness'}
           ./windows.ps1 -Tag $env:TAG
   android:
+    if: "!contains(github.event.head_commit.message, '[android-small]')"
     name: Android ${{ matrix.api }} / public ${{ matrix.scenario }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -124,22 +126,23 @@ jobs:
           if($LASTEXITCODE -ne 0){throw 'Cannot load test harness'}
           ./windows.ps1 -Tag $env:TAG
   android-session:
-    if: github.repository == 'Asahielio/echo-offline' && github.event.repository.private == false && (inputs.endurance || (github.event_name == 'push' && contains(github.event.head_commit.message, '[endurance]')))
-    name: Android ${{ matrix.api }} / public ${{ matrix.scenario }}
+    if: github.repository == 'Asahielio/echo-offline' && github.event.repository.private == false && (inputs.endurance || (github.event_name == 'push' && (contains(github.event.head_commit.message, '[endurance]') || contains(github.event.head_commit.message, '[android-small]'))))
+    name: Android ${{ matrix.api }} / 720x1600, low memory / ${{ matrix.scenario }}
     runs-on: ubuntu-24.04
     timeout-minutes: 155
     strategy:
       fail-fast: false
       matrix:
         api: [35]
-        scenario: [session]
+        scenario: [signed, measure, session]
     permissions: {}
     steps:
-      - name: Test two hours of offline use on a 2 GiB Android emulator
+      - name: Check actual display size and memory before the offline test
         env:
           TAG: ${{ inputs.tag || 'v2.1.0-beta.2' }}
           API: ${{ matrix.api }}
           STAGE: public
+          ECHO_SMALL: "1"
           SCENARIO: ${{ matrix.scenario }}
         run: |
           set -euo pipefail

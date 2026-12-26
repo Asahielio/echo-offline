@@ -5,9 +5,17 @@ set -euo pipefail
 [[ $API =~ ^(31|32|33|34|35|36)$ ]]
 [[ $SCENARIO =~ ^(signed|measure|session)$ ]]
 ram=3072
+extra=()
+small=${ECHO_SMALL:-0}
 if [[ $SCENARIO == session ]];then
   [[ $STAGE == public && $TAG == v2.1.0-beta.2 && $API == 35 ]]
+  ram=2560
+fi
+if [[ $small == 1 ]];then
+  [[ $STAGE == public && $TAG == v2.1.0-beta.2 && $API == 35 ]]
+  # API 34+ otherwise raises the nominal RAM size. Check MemTotal in the guest below.
   ram=2048
+  extra=(-lowram)
 fi
 raw="https://raw.githubusercontent.com/$GITHUB_REPOSITORY"
 get(){ curl -q -fsSL --proto '=https' --proto-redir '=https' --max-time 280 --retry 7 --retry-max-time 210 --retry-all-errors --connect-timeout 15 "$1" -o "$2"; }
@@ -98,6 +106,17 @@ mkdir -p "$ANDROID_AVD_HOME"
 avd="$ANDROID_AVD_HOME/echo_qa.avd"
 echo no | "$tools/avdmanager" create avd -n echo_qa -k "$image" --device pixel_6 -p "$avd"
 test -s "$avd/config.ini"
+if [[ $small == 1 ]];then
+  python3 -IB - "$avd/config.ini" <<'PY'
+import sys
+from pathlib import Path
+file=Path(sys.argv[1])
+new={'hw.lcd.width':'720','hw.lcd.height':'1600','hw.lcd.density':'320',
+     'hw.ramSize':'2048','skin.name':'720x1600','skin.path':'720x1600'}
+lines=[s for s in file.read_text().splitlines() if s.partition('=')[0].strip() not in new]
+file.write_text('\n'.join(lines+[k+'='+v for k,v in new.items()])+'\n')
+PY
+fi
 printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-%s\n' "$avd" "$API" > "$ANDROID_AVD_HOME/echo_qa.ini"
 "$ANDROID_HOME/emulator/emulator" -list-avds |grep -Fx echo_qa
 export ANDROID_SERIAL=emulator-5554 ECHO_ADB="$ANDROID_HOME/platform-tools/adb"
@@ -114,7 +133,7 @@ if [[ $API == 31 && "$TAG" == v2.1.0-beta.2 ]];then
 fi
 check_kvm
 "$ANDROID_HOME/emulator/emulator" -accel-check
-"$ANDROID_HOME/emulator/emulator" -avd echo_qa -port 5554 -gpu swiftshader -no-snapshot -no-window -no-boot-anim -no-audio -cores 2 -memory "$ram" >boot.log 2>&1 &
+"$ANDROID_HOME/emulator/emulator" -avd echo_qa -port 5554 -gpu swiftshader -no-snapshot -no-window -no-boot-anim -no-audio -cores 2 -memory "$ram" "${extra[@]}" >boot.log 2>&1 &
 emu=$!
 diagnose(){
   # This only runs on a disposable clean AVD. Do not include the audio signal or a full device log.
@@ -152,7 +171,16 @@ device shell cmd connectivity airplane-mode enable
 device shell svc wifi disable
 device shell svc data disable
 device shell cmd connectivity airplane-mode | grep -i enabled
-device shell grep MemTotal /proc/meminfo
+device shell grep MemTotal /proc/meminfo |tee guest.meminfo
+if [[ $small == 1 ]];then
+  total=$(awk '/^MemTotal:/{print $2}' guest.meminfo)
+  screen=$(device shell wm size|tr -d '\r')
+  density=$(device shell wm density|tr -d '\r')
+  echo "Guest: $total KiB, $screen, $density"
+  [[ $total =~ ^[0-9]+$ && $total -ge 1572864 && $total -le 2097152 ]]
+  [[ "$screen" == "Physical size: 720x1600" && "$density" == "Physical density: 320" ]]
+  echo 'PASS verified compact display and guest memory budget'
+fi
 sleep 12
 pkg=app.echo.offline.practice
 ready=false
@@ -296,7 +324,7 @@ if [[ "$TAG" == v2.1.0-beta.2 ]];then
   grep -q 'QA movie PASS' recovery.log
   grep -q 'stream=PASS' recovery.log
 fi
-if [[ $STAGE == public && $API == 35 && $TAG == v2.1.0-beta.2 ]];then
+if [[ $small != 1 && $STAGE == public && $API == 35 && $TAG == v2.1.0-beta.2 ]];then
   echo "Additional 15 dB speech test"
   measure snr15 48 snr15
 fi
