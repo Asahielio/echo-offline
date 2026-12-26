@@ -38,6 +38,7 @@ def locate(pattern,button=False,scroll=False):
             print('Visible UI packages',last_packages,flush=True)
             if '开始练习' in pattern and any('launcher' in p for p in last_packages):
                 adb('shell','am','start','-W','-n',pkg+'/.Main')
+        if os.environ.get('API')=='31' and i in (1,4,8,12):print('A11y',len(nodes),[x[:30] for x,_,_ in nodes if x][:24],flush=True)
         for text,key,bounds in nodes:
             if re.search(pattern,text+' '+key):
                 left,top,right,bottom=map(int,re.findall(r'\d+',bounds))
@@ -45,7 +46,7 @@ def locate(pattern,button=False,scroll=False):
                 print('UI',text[:68],bounds,flush=True)
                 if button:adb('shell','input','tap',(left+right)//2,(top+bottom)//2)
                 return text,bounds
-        if scroll and i in (3,8):adb('shell','input','swipe',460,1420,460,670,420)
+        if scroll and len(nodes)>3 and i in (3,8):adb('shell','input','swipe',460,1420,460,670,420)
         time.sleep(0.5)
     print('UI packages',last_packages)
     print('UI controls:',[a[:32] for a,_,_ in nodes if a][:40])
@@ -68,6 +69,7 @@ if upgrade=='before':
     raise SystemExit(0)
 if os.environ['TAG']!='v2.1.0-beta.1':
     locate('▶ 听原声',True,True)
+    time.sleep(3)
     locate('^播放结束 ',False,True)
     print('PASS original signed app played the bundled example before microphone access')
     # WebView 113 may expose the accessible label, newer WebView exposes the selected value.

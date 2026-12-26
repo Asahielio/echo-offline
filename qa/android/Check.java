@@ -54,6 +54,38 @@ public final class Check extends Instrumentation {
         note("row "+key+" "+res);
         if(res.contains("\"error\""))throw new IOException(res);
     }
+    // Test-only worker context check on a fresh emulator. No files or network resources are read.
+    void workerPolicy()throws Exception{
+        WebViewClient previous=web.getWebViewClient();
+        final String base="https://appassets.androidplatform.net/";
+        runOnMainSync(()->web.setWebViewClient(new WebViewClient(){
+            public WebResourceResponse shouldInterceptRequest(WebView view,WebResourceRequest r){
+                String url=r.getUrl().toString();
+                boolean html=url.equals(base+"qa-frame.html");
+                if(!html&&!url.equals(base+"qa-worker.js"))return previous.shouldInterceptRequest(view,r);
+                String policy="default-src 'none'; script-src 'unsafe-eval'; worker-src 'self'; connect-src 'self'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'";
+                String body=html?"<!doctype html><title>Test</title>":
+                    "const x={};try{x.bind=(new Function('return 23'))()===23}catch(e){x.bind=e.name}"+
+                    "try{new WebAssembly.Module(new Uint8Array([0,97,115,109,1,0,0,0]));x.wasm=true}catch(e){x.wasm=e.name}"+
+                    "postMessage(x);";
+                return new WebResourceResponse(html?"text/html":"application/javascript","UTF-8",200,"OK",
+                    java.util.Collections.singletonMap("Content-Security-Policy",policy),
+                    new ByteArrayInputStream(body.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+            }
+        }));
+        try{
+            js("window.qaPolicy={};window.qaFrame=document.createElement('iframe');qaFrame.hidden=true;qaFrame.src='/qa-frame.html';"+
+               "qaFrame.onload=()=>qaPolicy.frameReady=true;document.body.append(qaFrame);true");
+            SystemClock.sleep(1200);
+            js("for(const framed of [false,true]) for(const type of ['classic','module']){"+
+               "const k=(framed?'frame-':'page-')+type;try{const child=framed?qaFrame.contentWindow:window;"+
+               "const w=new child.Worker('/qa-worker.js',{type});w.onmessage=e=>{qaPolicy[k]=e.data;w.terminate()};"+
+               "w.onerror=e=>{qaPolicy[k]='worker-error';w.terminate()}}catch(e){qaPolicy[k]=String(e)}}true");
+            SystemClock.sleep(3200);
+            note("policy "+js("qaPolicy"));
+            js("qaFrame.remove();delete window.qaPolicy;delete window.qaFrame;true");
+        }finally{runOnMainSync(()->web.setWebViewClient(previous));}
+    }
     volatile boolean patched;
     // One test-only override. The production APK and stored language model are never modified.
     void compact(){
@@ -152,6 +184,7 @@ public final class Check extends Instrumentation {
                 if(args.getString("movie","").equals("true"))checkMovie();
                 end.putString("stream","PASS\n");finish(Activity.RESULT_OK,end);return;
             }
+            if(Build.VERSION.SDK_INT==31)workerPolicy();
             String profile=args.getString("profile","shipped");
             if(profile.equals("compact"))runOnMainSync(()->compact());
             runOnMainSync(()->{

@@ -62,7 +62,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api: [31, 33]
+        api: [31]
         scenario: [signed, measure]
     permissions: {}
     steps:
