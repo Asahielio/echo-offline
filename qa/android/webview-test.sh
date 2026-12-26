@@ -10,7 +10,10 @@ snapshot_provider(){
   "$ECHO_ADB" -s "$serial" shell dumpsys webviewupdate |grep -F "Current WebView package (name, version): ($wv, $version)"
   paths=$("$ECHO_ADB" -s "$serial" shell pm path "$wv"| tr -d '\r')
   path=${paths#package:}
-  [[ "$path" =~ ^/(system/)?(product|system|system_ext)/(priv-)?app/[-a-zA-Z0-9._]+/[-a-zA-Z0-9._]+[.]apk$ ]] || { echo "Unexpected system WebView package paths: $paths"; return 1; }
+  # Some Google APIs images ship the active provider as a preinstalled update.
+  local stock='^/(system/)?(product|system|system_ext)/(priv-)?app/[-a-zA-Z0-9_]+/[-a-zA-Z0-9._]+[.]apk$'
+  local preloaded='^/data/app/~~[-a-zA-Z0-9_=]+/com[.]google[.]android[.]webview-[-a-zA-Z0-9_=]+/(WebViewGoogle|base)[.]apk$'
+  [[ "$path" =~ $stock || "$path" =~ $preloaded ]] || { echo 'Unexpected system WebView package path'; return 1; }
   "$ECHO_ADB" -s "$serial" pull "$path" "$file.apk"
   "$bt/aapt2" dump badging "$file.apk" > "$file.info"
   grep -F "package: name='$wv'" "$file.info" | grep -F "versionName='$version'"
