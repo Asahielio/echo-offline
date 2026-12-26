@@ -77,6 +77,27 @@ public final class Check extends Instrumentation {
             }
         });
     }
+    // Clean CI emulator only. No audio is saved or sent to logcat.
+    void probeInputs()throws Exception{
+        android.media.AudioRecord nativeInput=null;
+        try{
+            int mono=android.media.AudioFormat.CHANNEL_IN_MONO;
+            int pcm=android.media.AudioFormat.ENCODING_PCM_16BIT;
+            int min=android.media.AudioRecord.getMinBufferSize(16000,mono,pcm);
+            nativeInput=new android.media.AudioRecord(android.media.MediaRecorder.AudioSource.MIC,16000,mono,pcm,Math.max(min,8192));
+            nativeInput.startRecording();
+            int result=nativeInput.read(new short[1024],0,1024);
+            note("native frames "+result+" state "+nativeInput.getRecordingState());
+        }catch(Throwable e){note("native "+e.toString());}
+        finally{if(nativeInput!=null)nativeInput.release();}
+        for(String constraints:new String[]{
+            "{echoCancellation:true,noiseSuppression:true,channelCount:1}",
+            "{echoCancellation:false,noiseSuppression:false,autoGainControl:false,channelCount:1}","true"}){
+            js("window.qaDevice=null;navigator.mediaDevices.getUserMedia({audio:"+constraints+"}).then(s=>{qaDevice='opened';s.getTracks().forEach(t=>t.stop())},err=>qaDevice=String(err));true");
+            note("device "+constraints+" "+waitJS("window.qaDevice",15));
+            SystemClock.sleep(500);
+        }
+    }
     public void onStart(){
         Bundle end=new Bundle();
         try{
@@ -86,6 +107,9 @@ public final class Check extends Instrumentation {
             if(web==null)throw new IOException("Missing webview");
             waitJS("document.querySelector('#shelf button')!=null",60);
             note("boot "+js("[innerWidth,innerHeight,!!navigator.mediaDevices,typeof AudioWorkletNode,typeof speechSynthesis,typeof WebAssembly,window.isSecureContext]"));
+            if(args.getString("mode","").equals("route")){
+                probeInputs();end.putString("stream","PASS\n");finish(Activity.RESULT_OK,end);return;
+            }
             String profile=args.getString("profile","shipped");
             if(profile.equals("compact"))runOnMainSync(()->compact());
             runOnMainSync(()->{

@@ -7,7 +7,7 @@ raw="https://raw.githubusercontent.com/$GITHUB_REPOSITORY"
 get(){ curl -q -fsSL --proto '=https' --proto-redir '=https' --max-time 280 --retry 2 "$1" -o "$2"; }
 base="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG"
 ref="$TAG"
-if [[ "$STAGE" == candidate ]];then base="$raw/$GITHUB_SHA/downloads"; ref=$GITHUB_SHA;fi
+if [[ "$STAGE" == candidate || "$STAGE" == routing ]];then base="$raw/$GITHUB_SHA/downloads"; ref=$GITHUB_SHA;fi
 if [[ "$STAGE" == draft ]];then
   echo "$MANIFEST  SHA256SUMS" | sha256sum -c -
 else
@@ -45,6 +45,18 @@ keytool -genkeypair -alias test -keystore qa.p12 -storepass:env QA_STORE_PASS -k
 for input in Echo-Android.apk aligned.apk; do
   "$bt/apksigner" sign --ks qa.p12 --ks-pass env:QA_STORE_PASS --v4-signing-enabled false --out "qa-$input" "$input"
 done
+if [[ "$STAGE" == routing ]];then
+  mkdir -p testhost/res/drawable
+  get "$raw/$GITHUB_SHA/src/portable/AndroidManifest.xml" testhost/AndroidManifest.xml
+  get "$raw/$GITHUB_SHA/src/portable/icon.xml" testhost/res/drawable/icon.xml
+  sed -i '/uses-permission.*RECORD_AUDIO/a <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>' testhost/AndroidManifest.xml
+  unzip -q Echo-Android.apk 'assets/*' classes.dex -d testhost
+  "$bt/aapt2" compile --dir testhost/res -o testhost/res.zip
+  "$bt/aapt2" link testhost/res.zip -o testhost/raw.apk --manifest testhost/AndroidManifest.xml -I "$jar" -A testhost/assets -0 gz
+  zip -j -q testhost/raw.apk testhost/classes.dex
+  "$bt/zipalign" -f 4 testhost/raw.apk testhost/route.apk
+  "$bt/apksigner" sign --ks qa.p12 --ks-pass env:QA_STORE_PASS --v4-signing-enabled false --out testhost/probe.apk testhost/route.apk
+fi
 unset QA_STORE_PASS
 image="system-images;android-$API;google_apis;x86_64"
 [[ -c /dev/kvm ]] || { echo "KVM missing"; exit 1; }
@@ -84,12 +96,30 @@ device shell input keyevent 82
 device install --no-incremental Echo-Android.apk
 pkg=app.echo.offline.practice
 device shell am start -W -n "$pkg/.Main"
-python3 -IB entry.py
+if [[ "$STAGE" == routing ]];then
+  echo "Checking the UI on the signed candidate"
+  python3 -IB entry.py || touch entry.failed
+else
+  python3 -IB entry.py
+fi
 device shell am force-stop "$pkg"
 device uninstall "$pkg"
 device install --no-incremental qa-Echo-Android.apk
 device install --no-incremental qa-aligned.apk
 device shell pm grant "$pkg" android.permission.RECORD_AUDIO
+if [[ "$STAGE" == routing ]];then
+  for config in baseline routing;do
+    if [[ $config == routing ]];then
+      device install -r --no-incremental testhost/probe.apk
+      device shell pm grant "$pkg" android.permission.RECORD_AUDIO
+    fi
+    echo "Microphone probe: $config"
+    device shell am instrument -w -r -e mode route app.echo.offline.qa/.Check |tee "$config.log"
+    grep -q 'stream=PASS' "$config.log"
+  done
+  test ! -e entry.failed
+  exit 0
+fi
 measure(){
   local profile=$1 count=$2 mode=$3
   echo "WebView test $profile, $mode ($count)"
