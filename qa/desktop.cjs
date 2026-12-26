@@ -171,6 +171,21 @@ async function main(){
   if(current)await checks.verifyFile(p,wav,mem);
   clearInterval(timer);const final=await mem.take();
   json('MEM',{before,final,...mem.result()});if(win)assert(mem.result().sampleCount>=2);
+  if(current && process.env.ECHO_MOVIE==='1'){
+    await p.evaluate(fs.readFileSync(path.join(__dirname,'movie.js'),'utf8'));
+    const input=fs.readFileSync('echo-dialogue.mp4').toString('base64');
+    json('PASS MP4 and VTT',await p.evaluate(v=>window.qaMovie(v),input));
+  }
+  if(current && process.env.ECHO_SNR15==='1'){
+    assert.equal(count,48);
+    await p.evaluate(sample);
+    fs.writeFileSync('snr15.log','');
+    for(let i=0;i<count;i++){
+      const result=await p.evaluate(input=>window.qaSample(input,'snr15'),clip(i).toString('base64'));
+      fs.appendFileSync('snr15.log','QA row '+fixtures[i].id+' '+JSON.stringify(result)+'\n');
+    }
+    console.log('PASS separate 15 dB speech diagnostics',count);
+  }
   assert.deepEqual(errors,[]);assert.deepEqual(external,[]);
   console.log('PASS no page errors or external application requests');
  }catch(e){

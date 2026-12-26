@@ -12,7 +12,7 @@ def read():
     global last_packages,snapshot
     # Keep each observation independent. A short-lived uiautomator may be killed by Android.
     snapshot+=1
-    target='/data/local/tmp/echo-qa-'+str(snapshot)+'.xml'
+    target='/data/local/tmp/echo-qa-'+str(os.getpid())+'-'+str(snapshot)+'.xml'
     adb('shell','uiautomator','dump',target)
     root=ET.fromstring(adb('exec-out','cat',target).strip())
     # A fresh AVD may show a delayed launcher ANR. Never dismiss an Echo dialog or assume a pass.
@@ -53,14 +53,18 @@ def locate(pattern,button=False,scroll=False):
 locate('开始学习|开始练习',True)
 upgrade=os.environ.get('ECHO_UPGRADE')
 if upgrade=='before':
+    # Old UI is drawn beneath Android 15's bars. Move the rating into the visible area.
+    locate('独立说出',False,True)
+    adb('shell','input','swipe',460,1510,460,910,440)
     locate('独立说出',True,True)
     time.sleep(1.5)
     adb('shell','am','force-stop',pkg)
     adb('shell','am','start','-W','-n',pkg+'/.Main')
-    locate('^记录 ',True)
-    locate('1 次练习',False)
-    locate('独立说出',False)
-    print('PASS seeded one self-rated exercise in the previous release')
+    # The old journal button can be under the status bar. Use the persisted home counter,
+    # then check the exact earlier rating in the upgraded app's journal.
+    locate('开始学习|开始练习',False)
+    locate(r'^1 $',False)
+    print('PASS seeded one self-rated exercise in the previous release, persisted after restart')
     raise SystemExit(0)
 if os.environ['TAG']!='v2.1.0-beta.1':
     locate('▶ 听原声',True,True)
@@ -115,7 +119,8 @@ if os.environ['TAG']!='v2.1.0-beta.1':
     time.sleep(1.5)
     adb('shell','am','force-stop',pkg)
     adb('shell','am','start','-W','-n',pkg+'/.Main')
-    locate('^记录 ',True)
+    _,bounds=locate('^记录 ',True)
+    assert int(re.findall(r'\d+',bounds)[1])>=128,'Journal overlaps the test device status bar'
     if upgrade=='after':
         locate('2 次练习',False)
         locate('1 次独立说出',False)

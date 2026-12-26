@@ -129,6 +129,15 @@ public final class Check extends Instrumentation {
         }
         note("rotation PASS preserved lesson text and record control in both orientations");
     }
+    void checkMovie()throws Exception{
+        stage="MP4 and VTT";
+        js(new String(read("movie.js"), "UTF-8"));
+        String b64=android.util.Base64.encodeToString(read("echo-dialogue.mp4"),android.util.Base64.NO_WRAP);
+        js("window.movieResult=null;qaMovie('"+b64+"').then(r=>movieResult=r,e=>movieResult={error:String(e)});true");
+        String result=waitJS("window.movieResult",70);
+        if(!new JSONObject(result).optBoolean("paused"))throw new IOException(result);
+        note("movie PASS "+result);
+    }
     public void onStart(){
         Bundle end=new Bundle();
         try{
@@ -140,6 +149,7 @@ public final class Check extends Instrumentation {
             note("boot "+js("[innerWidth,innerHeight,!!navigator.mediaDevices,typeof AudioWorkletNode,typeof speechSynthesis,typeof WebAssembly,window.isSecureContext]"));
             if(args.getString("mode","").equals("recovery")){
                 checkRecovery(activity);
+                if(args.getString("movie","").equals("true"))checkMovie();
                 end.putString("stream","PASS\n");finish(Activity.RESULT_OK,end);return;
             }
             String profile=args.getString("profile","shipped");
@@ -191,10 +201,10 @@ public final class Check extends Instrumentation {
             for(int i=0;i<count;i++){
                 String id=cases.getJSONObject(i%cases.length()).getString("id");
                 if(!id.matches("[0-9-]+"))throw new IOException();
-                sample(id,"'direct'",60);
+                sample(id,mode.equals("snr15")?"'snr15'":"'direct'",65);
             }
             note("end "+SystemClock.elapsedRealtime());
-            if(!mode.equals("bench")){
+            if(!mode.equals("bench")&&!mode.equals("snr15")){
                 stage="virtual speech stream";
                 sample(cases.getJSONObject(0).getString("id"),"'stream'",50);
                 check("!!take && !busy && !capture && !!take.heard");
@@ -206,7 +216,7 @@ public final class Check extends Instrumentation {
             if(profile.equals("compact")&&!patched)throw new IOException("Override not used");
             note("profile "+profile+" override="+patched);
             stage="release recognizer";
-            if(!mode.equals("idle"))js("releaseLocal()");
+            if(!mode.equals("idle")&&!mode.equals("mic"))js("releaseLocal()");
             waitJS("!model && !cancelLocal",40);
             note("released "+SystemClock.elapsedRealtime());
             SystemClock.sleep(2500);

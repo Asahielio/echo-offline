@@ -42,6 +42,11 @@ else
   get "$raw/$GITHUB_SHA/qa/fixtures/test-clean-48.zip" clips.zip
   python3 -IB fixtures.py clips.zip voices
   cp sample.js voices/
+  if [[ $TAG == v2.1.0-beta.2 ]];then
+    get "$raw/$GITHUB_SHA/qa/movie.js" voices/movie.js
+    get "$raw/$GITHUB_SHA/qa/fixtures/echo-dialogue.mp4" voices/echo-dialogue.mp4
+    echo '40f90230ab7678cc8aa6c4381b49250eaae5d3b4db61c55039578cb635948507  voices/echo-dialogue.mp4'|sha256sum -c -
+  fi
   # Android Instrumentation requires matching signatures. The original signature is tested on a separate AVD.
   # Use a one-run key for the instrumented pass. Never publish this key or the test APK.
   mkdir classes dex
@@ -101,15 +106,20 @@ device shell getprop sys.boot_completed |grep -q '^1'
 device shell getprop ro.build.version.release
 device shell getprop ro.product.cpu.abi
 device shell dumpsys webviewupdate |grep 'Current WebView package'
+# A clean Google APIs AVD has no credentials. Do not inject MENU during boot.
 device shell svc power stayon true
-sleep 6
-device shell input keyevent 82
+sleep 12
 pkg=app.echo.offline.practice
-for attempt in $(seq 1 20);do
-  if device shell dumpsys window | grep -E 'mCurrentFocus=.*[Ll]auncher';then break;fi
-  sleep 1
+ready=false
+for attempt in $(seq 1 60);do
+  if device shell dumpsys window | grep -E 'mCurrentFocus=.*[.]NexusLauncherActivity[}]';then
+    ready=true
+    break
+  fi
+  sleep 2
 done
-sleep 6
+$ready || { echo 'Launcher not ready on the clean VM'; exit 1; }
+sleep 8
 echo "WebView scenario $SCENARIO"
 if [[ "$SCENARIO" == signed ]];then
   if [[ $API == 35 && "$TAG" == v2.1.0-beta.2 ]];then
@@ -163,7 +173,11 @@ measure(){
   wait "$pid"
   grep -E 'QA (boot|start|end|demo|history|released|mic|endpoint|layout|profile)|INSTRUMENTATION_RESULT' "$profile.log" || true
   grep -q 'stream=PASS' "$profile.log" || { tail -12 "$profile.log";exit 1; }
-  python3 -IB score.py "$profile.log" voices "$count"
+  if [[ $mode == snr15 ]];then
+    python3 -IB score.py "$profile.log" voices "$count" --snr15
+  else
+    python3 -IB score.py "$profile.log" voices "$count"
+  fi
 }
 if [[ $API == 35 ]];then
   measure shipped 48 mic
@@ -172,7 +186,13 @@ else
 fi
 if [[ "$TAG" == v2.1.0-beta.2 ]];then
   # Separate run so the intentional renderer shutdown cannot affect the timing samples.
-  device shell am instrument -w -r -e mode recovery app.echo.offline.qa/.Check | tee recovery.log
+  device shell am instrument -w -r -e mode recovery -e movie true app.echo.offline.qa/.Check | tee recovery.log
   grep -q 'QA recovery PASS' recovery.log
+  grep -q 'QA rotation PASS' recovery.log
+  grep -q 'QA movie PASS' recovery.log
   grep -q 'stream=PASS' recovery.log
+fi
+if [[ $STAGE == public && $API == 35 && $TAG == v2.1.0-beta.2 ]];then
+  echo "Additional 15 dB speech test"
+  measure snr15 48 snr15
 fi

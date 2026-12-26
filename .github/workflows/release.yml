@@ -25,7 +25,7 @@ jobs:
       contents: write
     outputs:
       manifest: ${{ steps.build.outputs.manifest }}
-      source: ${{ github.sha }}
+      attempt: ${{ github.run_attempt }}
     steps:
       - name: Check pinned build inputs and compare all Android and desktop assets
         id: build
@@ -62,10 +62,37 @@ jobs:
           else
             gh release create "$TAG" --draft --prerelease --target "$GITHUB_SHA" --title "Echo Offline $TAG" --notes-file "releases/$TAG.md" "${assets[@]}"
           fi
+          # Verify the bytes which reached the draft. Draft access requires a writer.
+          # Test VMs receive only named copies from this run and no repository token.
+          gh release download "$TAG" --dir "$GITHUB_WORKSPACE/checked"
+          test "$(find "$GITHUB_WORKSPACE/checked" -type f | wc -l | tr -d ' ')" = 9
+          for asset in "${assets[@]}";do
+            cmp "$asset" "$GITHUB_WORKSPACE/checked/${asset##*/}"
+          done
+      - name: Share only the verified Android package and manifest for one day
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android-${{ github.run_attempt }}
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+          path: |
+            checked/Echo-Android.apk
+            checked/SHA256SUMS
+      - name: Share only verified Windows packages and manifest for one day
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-${{ github.run_attempt }}
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+          path: |
+            checked/Echo-Windows-x64.exe
+            checked/Echo-Windows-ARM64.exe
+            checked/SHA256SUMS
   windows:
     needs: prepare
-    permissions:
-      contents: read
+    permissions: {}
     strategy:
       fail-fast: false
       matrix:
@@ -73,13 +100,11 @@ jobs:
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 15
     steps:
-      - name: Download the verified draft using the GitHub CLI
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release download $env:TAG --pattern "Echo-Windows-*.exe" --pattern SHA256SUMS
-          if($LASTEXITCODE -ne 0){throw 'Download failed'}
+      - name: Load verified Windows files from this workflow run
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: windows-${{ needs.prepare.outputs.attempt }}
+          digest-mismatch: error
       - name: Launch the actual executable, exercise Edge and score speech
         shell: pwsh
         env:
@@ -91,8 +116,7 @@ jobs:
   android:
     name: Android ${{ matrix.api }} / ${{ matrix.scenario }}
     needs: prepare
-    permissions:
-      contents: read
+    permissions: {}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     strategy:
@@ -101,10 +125,11 @@ jobs:
         api: [34, 35, 36]
         scenario: [signed, measure]
     steps:
-      - name: Download the original signed APK from the draft
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh release download "$TAG" --pattern Echo-Android.apk --pattern SHA256SUMS
+      - name: Load verified Android files from this workflow run
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: android-${{ needs.prepare.outputs.attempt }}
+          digest-mismatch: error
       - name: Exercise signed install, permissions and WebView recognition
         env:
           STAGE: draft
@@ -137,6 +162,7 @@ jobs:
           gh release download "$TAG" --dir verified
           (cd verified && echo "$MANIFEST  SHA256SUMS" | sha256sum -c - && sha256sum -c SHA256SUMS)
           for f in INSTALL.md NOTICE LICENSE GO-LICENSE;do cmp "$f" "verified/$f";done
+          test "$(find verified -type f | wc -l)" -eq 9
           cmp downloads/Echo-Android.apk verified/Echo-Android.apk
           for f in Echo-Mac-Universal.zip Echo-Windows-ARM64.exe Echo-Windows-x64.exe SHA256SUMS; do
             cp "verified/$f" "downloads/$f"

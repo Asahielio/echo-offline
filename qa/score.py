@@ -14,13 +14,20 @@ def distance(a, b):
         prev=nxt
     return prev[-1]
 
-def report(log, voices, count=48):
+def report(log, voices, count=48, noisy=False):
     data=Path(log).read_text(encoding="utf-8")
     cases=json.loads((Path(voices)/"cases.json").read_text())[:count]
     results=[(k,json.loads(s)) for k,s in re.findall(r"QA row ([\d-]+) (\{.*\})",data)]
     rows=[(k,v) for k,v in results if "ms" in v and 'state' not in v]
     if len(rows)!=count or [x[0] for x in rows]!=[x['id'] for x in cases]:
         raise RuntimeError(f"Expected {count} direct samples in fixture order, got {len(rows)}")
+    if noisy:
+        snr=[v.get("mixedDb",0) for _,v in rows]
+        if count!=48 or not all(14.8<=v<=15.2 for v in snr):
+            raise RuntimeError("Missing or invalid 15 dB signal-to-noise test")
+        print("SNR15",json.dumps({"minDb":min(snr),"maxDb":max(snr),"clippedSamples":sum(v["clipped"] for _,v in rows)}))
+    elif any("mixedDb" in v for _,v in rows):
+        raise RuntimeError("Noise track included in clean test")
     completed=[]
     for case,(key,r) in zip(cases,rows):
         a,b=words(case['ref']),words(r['text'])
@@ -32,12 +39,15 @@ def report(log, voices, count=48):
         total=sum(x[2] for x in items)
         warm=sorted(x[3] for x in items if x is not completed[0])
         audio=sum(x[4] for x in items)
-        print('SCORE',json.dumps(dict(group=group,n=len(items),nonempty=sum(x[5] for x in items),
+        print('NOISE_SCORE' if noisy else 'SCORE',json.dumps(dict(group=group,n=len(items),nonempty=sum(x[5] for x in items),
             exact=sum(x[1]==0 for x in items),errors=errors,words=total,werPct=round(errors*100/total,2),
             firstMs=items[0][3],warmP50ms=statistics.median(warm) if warm else None,
             warmP95ms=warm[math.ceil(.95*len(warm))-1] if warm else None,
             audioSec=round(audio,3),rtf=round(sum(x[3] for x in items)/1000/audio,3))))
     # The full, pinned suite has a known 58/592 baseline. A smoke subset has more variance.
+    # Report adverse-condition accuracy separately. Keep clean-speech limits intact.
+    if noisy:
+        return
     ceiling=.12 if count==48 else .30
     if not all(x[5] for x in completed) or sum(x[1] for x in completed)>sum(x[2] for x in completed)*ceiling:
         raise RuntimeError("Recognition regression: empty or high-error output")
@@ -72,5 +82,5 @@ def memory(log):
         elapsed=round(span,2),cpuSeconds=cpu(b)-cpu(a),cores=round((cpu(b)-cpu(a))/span,2) if span>0 else None))
 
 if __name__=='__main__':
-    report(sys.argv[1],sys.argv[2],int(sys.argv[3]) if len(sys.argv)>3 else 48)
+    report(sys.argv[1],sys.argv[2],int(sys.argv[3]) if len(sys.argv)>3 else 48,'--snr15' in sys.argv[4:])
     if Path(sys.argv[1]).with_suffix('.mem').exists():memory(Path(sys.argv[1]).with_suffix('.mem'))

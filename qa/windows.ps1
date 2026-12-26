@@ -40,6 +40,13 @@ python -IB fixtures.py clips.zip voices
 if($LASTEXITCODE -ne 0){throw 'Bad speech fixture'}
 node --version
 $env:ECHO_TARGET=$Tag
+if($Tag -eq 'v2.1.0-beta.2') {
+    Receive-File "$raw/$commit/qa/movie.js" "movie.js"
+    Receive-File "$raw/$commit/qa/fixtures/echo-dialogue.mp4" "echo-dialogue.mp4"
+    if((Get-FileHash echo-dialogue.mp4).Hash -ne '40f90230ab7678cc8aa6c4381b49250eaae5d3b4db61c55039578cb635948507'){throw 'Movie mismatch'}
+    $env:ECHO_MOVIE='1'
+    if(-not $Candidate -and -not $Draft -and $arch -eq 'x64'){$env:ECHO_SNR15='1'}
+}
 node desktop.cjs $exe
 $flow=$LASTEXITCODE
 if(Test-Path qa-output.log){
@@ -47,6 +54,11 @@ if(Test-Path qa-output.log){
     if($LASTEXITCODE -ne 0){throw 'Recognition benchmark failed'}
 }
 if($flow -ne 0){throw 'Desktop workflow failed'}
+if($env:ECHO_SNR15 -eq '1'){
+    python -IB score.py snr15.log voices 48 --snr15
+    if($LASTEXITCODE -ne 0){throw 'Noise diagnostics failed'}
+    $env:ECHO_SNR15='0'
+}
 if($Tag -eq 'v2.1.0-beta.2' -and -not $Candidate) {
     $prior = if($arch -eq 'ARM64') {'0da5cd2e7bdfe66e76f0a88992e64efe842dad83869c65231016c3394e334e40'} else {'9ad18e52086fd52a70279e54b7a5e7a13ff54c14322fd0fe5936c8dd32dbfd2c'}
     Receive-File "https://github.com/$repo/releases/download/v2.1.0-beta.1/$exe" "previous.exe"
