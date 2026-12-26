@@ -1,6 +1,6 @@
 # Echo Offline 安装与更新
 
-[全部版本与安装包](https://github.com/Asahielio/echo-offline/releases) · [2.1.0 Beta 2 说明](releases/v2.1.0-beta.2.md)
+[全部版本与安装包](https://github.com/Asahielio/echo-offline/releases) · [2.1.0 Beta 2 说明](https://github.com/Asahielio/echo-offline/releases/tag/v2.1.0-beta.2)
 
 ## 1 · 选对安装包
 
@@ -16,7 +16,7 @@
 
 ### Android
 
-需要 Android 9 及以上和支持 AudioWorklet 的新版系统 WebView。在手机上下载 **Echo-Android.apk**，从下载目录打开，按系统安装器提示操作。若设备策略禁止安装，请停止。首次点「跟读」时，按提示选择是否允许使用麦克风。不授权也能使用「导入跟读录音」。
+Android 9 起可安装。建议使用 Android 12 或更新系统，并将 Android System WebView 更新至设备可用的最新版本。录音需要 AudioWorklet，离线识别需要 WebAssembly。在手机上下载 **Echo-Android.apk**，从下载目录打开，按系统安装器提示操作。若设备策略禁止安装，请停止。首次点「跟读」时，按提示选择是否允许使用麦克风。不授权也能使用「导入跟读录音」。
 
 新版额外声明[修改音频设置](https://developer.android.com/reference/android/Manifest.permission#MODIFY_AUDIO_SETTINGS)权限，让系统 WebView 能为录音选择音频通道。它由系统在安装时授予，无法替代麦克风授权。应用没有联网权限，不申请读取整个存储空间。
 

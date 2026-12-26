@@ -11,6 +11,8 @@
 | LICENSE | 仓库根目录的 Apache 2.0 许可 |
 | model.tar.gz | 先校验 [首版 Android 安装包](https://github.com/Asahielio/echo-offline/releases/tag/v2.1.0-beta.1)，再提取其中的 assets/model.tar.gz。模型为 Vosk small en-us 0.15，沿用原归档，摘要固定 |
 
+构建脚本 prepare.py 会校验原始识别线程与内嵌 WebAssembly 模块的摘要。static-bindings.js 使用固定函数连接 JavaScript 和模型，无需动态执行 JavaScript 字符串。升级 vosk-browser 时请先检查绑定的类型转换、参数数量、内存回收和线程策略，再重新跑完整识别测试。
+
 ### 复用当前已签名的 APK 构建桌面版
 
 从项目根目录运行下列命令。脚本下载表中的 Go 及 vosk-browser，核对摘要，核对仓库源码生成的全部站点资源和指定 APK 内的资源逐字节一致，再交叉编译和本地签名。使用全新的临时目录。
@@ -35,7 +37,7 @@ python3 -IB portable/prepare.py "$work"
 bash portable/android.sh "$work"
 ```
 
-安卓产物为工作目录里的 Echo.apk。Beta 2 的正式测试包 versionCode 为 214，高于上一版的 210 和此前的候选包。如果要生成全平台文件，可在 bootstrap 后执行 `bash portable/package.sh "$work"`。产物和 SHA256SUMS 写入仓库根目录的 dist。仅分发本次生成并通过校验的包，不要分享整个工作目录。
+安卓产物为工作目录里的 Echo.apk。Beta 2 的正式测试包 versionCode 为 215，高于上一版的 210 和此前的候选包。如果要生成全平台文件，可在 bootstrap 后执行 `bash portable/package.sh "$work"`。产物和 SHA256SUMS 写入仓库根目录的 dist。仅分发本次生成并通过校验的包，不要分享整个工作目录。
 
 ## 发布与撤回
 

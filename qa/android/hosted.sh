@@ -2,7 +2,7 @@
 # Disposable hosted runner only. No personal device, signing key, or application data.
 set -euo pipefail
 [[ $GITHUB_ACTIONS == true && $RUNNER_OS == Linux && "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[a-z]+\.[0-9]+)?$ ]]
-[[ $API =~ ^(31|33|34|35|36)$ ]]
+[[ $API =~ ^(31|32|33|34|35|36)$ ]]
 [[ $SCENARIO =~ ^(signed|measure)$ ]]
 raw="https://raw.githubusercontent.com/$GITHUB_REPOSITORY"
 get(){ curl -q -fsSL --proto '=https' --proto-redir '=https' --max-time 280 --retry 5 --retry-all-errors --connect-timeout 15 "$1" -o "$2"; }
@@ -30,7 +30,11 @@ if [[ "$TAG" == v2.1.0-beta.2 ]];then
   grep -q 'android.permission.RECORD_AUDIO' permissions
   grep -q 'android.permission.MODIFY_AUDIO_SETTINGS' permissions
   "$bt/aapt2" dump badging Echo-Android.apk >badging
-  grep "versionCode='214' versionName='2.1.0-beta.2'" badging
+  grep "versionCode='215' versionName='2.1.0-beta.2'" badging
+  echo 'ccaa4cd19f971ce5ab8aca9266b58b38b6ad1b96fdc713613ee0487768548399  -' > worker.sha
+  unzip -p Echo-Android.apk assets/worker.js | sha256sum -c worker.sha
+  echo '1c8b4b56d4971e7bc73c5847edcd938d171f3394bf8f9f2f713f6568341a0a93  -' > model.sha
+  unzip -p Echo-Android.apk assets/model.tar.gz | sha256sum -c model.sha
 fi
 if [[ "$SCENARIO" == signed ]];then
   get "$raw/$GITHUB_SHA/qa/android/entry.py" entry.py
@@ -134,8 +138,8 @@ if device shell ip route show table all |grep -E '^default .*dev (wlan|rmnet|eth
 fi
 echo "WebView scenario $SCENARIO"
 if [[ "$SCENARIO" == signed ]];then
-  if [[ "$API" == 31 ]];then
-    # WebView 91 may lose its nodes when accessibility toggles after every dump.
+  if [[ "$API" == 31 || "$API" == 32 ]];then
+    # Older WebView versions may lose their nodes when accessibility toggles after every dump.
     # The observer instruments itself, with no app permissions, on this empty AVD only.
     get "$raw/$GITHUB_SHA/qa/android/Observe.java" Observe.java
     get "$raw/$GITHUB_SHA/qa/android/ObserveManifest.xml" ObserveManifest.xml
@@ -183,8 +187,10 @@ device install --no-incremental qa-aligned.apk
 device shell pm grant "$pkg" android.permission.RECORD_AUDIO
 measure(){
   local profile=$1 count=$2 mode=$3
+  local limit=720
+  if [[ $count -lt 10 ]];then limit=275;fi
   echo "WebView test $profile, $mode ($count)"
-  device shell am instrument -w -r -e mode "$mode" -e profile "$profile" -e count "$count" app.echo.offline.qa/.Check >"$profile.log" &
+  timeout "$limit" "$ECHO_ADB" -s "$ANDROID_SERIAL" shell am instrument -w -r -e mode "$mode" -e profile "$profile" -e count "$count" app.echo.offline.qa/.Check >"$profile.log" &
   local pid=$!
   # Android 14 WebView: do not dispatch a Binder memory dump callback inside the renderer.
   device shell dumpsys meminfo -h |grep -F -- "--local" || true
@@ -201,8 +207,8 @@ measure(){
     fi' >>"$profile.mem"
     sleep 3
   done
-  wait "$pid"
-  grep -E 'QA (boot|policy|selected|start|end|demo|history|released|mic|endpoint|layout|profile)|INSTRUMENTATION_RESULT' "$profile.log" || true
+  wait "$pid" || { echo "Instrumented test did not finish";tail -12 "$profile.log";exit 1; }
+  grep -E 'QA (boot|start|end|demo|history|released|mic|endpoint|layout|profile)|INSTRUMENTATION_RESULT' "$profile.log" || true
   grep -q 'stream=PASS' "$profile.log" || { tail -12 "$profile.log";exit 1; }
   if [[ $mode == snr15 ]];then
     python3 -IB score.py "$profile.log" voices "$count" --snr15
@@ -217,7 +223,7 @@ else
 fi
 if [[ "$TAG" == v2.1.0-beta.2 ]];then
   # Separate run so the intentional renderer shutdown cannot affect the timing samples.
-  device shell am instrument -w -r -e mode recovery -e movie true app.echo.offline.qa/.Check | tee recovery.log
+  timeout 230 "$ECHO_ADB" -s "$ANDROID_SERIAL" shell am instrument -w -r -e mode recovery -e movie true app.echo.offline.qa/.Check | tee recovery.log
   grep -q 'QA recovery PASS' recovery.log
   grep -q 'QA rotation PASS' recovery.log
   grep -q 'QA movie PASS' recovery.log

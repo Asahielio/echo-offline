@@ -3,7 +3,8 @@ Vosk small US English 0.15, Copyright 2020 Alpha Cephei Inc. Apache 2.0.
 https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip
 Repacked as model.tar.gz. No changes to the model.
 vosk-browser 0.0.8, Apache 2.0, https://github.com/ccoreilly/vosk-browser
-The bundled worker is extracted to worker.js and loaded from the application origin.
+The worker is extracted to worker.js. Echo uses static embind wrappers and
+reads the embedded Wasm directly. The decoder bytecode is unchanged.
 See LICENSE. Desktop runtime includes Go, see GO-LICENSE.
 
 The ten original example lines are spoken by two synthetic voices generated

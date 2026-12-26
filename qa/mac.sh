@@ -2,8 +2,9 @@
 # Disposable CI profile. Requires the reviewed, pinned browser driver and a local Chrome installation.
 set -euo pipefail
 test -x "$1"
-test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$(dirname "$1")/../Info.plist")" = 214
+test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$(dirname "$1")/../Info.plist")" = 215
 node qa/pcm.cjs
+node qa/bindings.cjs
 node qa/save.cjs
 node --unhandled-rejections=strict qa/lifecycle.cjs
 archive="$RUNNER_TEMP/driver.tgz"

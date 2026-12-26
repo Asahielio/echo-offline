@@ -120,7 +120,7 @@ public final class Main extends Activity {
      if(name.matches("index[.]html|style[.]css|(worker|local|vosk|browser|ui|mic)[.]js|model[.]tar[.]gz|line[0-9][.]wav|LICENSE|NOTICE|GO-LICENSE")){
       String type=name.endsWith(".js")?"application/javascript":name.endsWith(".html")?"text/html":name.endsWith(".css")?"text/css":name.endsWith(".wav")?"audio/wav":"application/octet-stream";
       Map<String,String> h=new HashMap<>();
-      h.put("Content-Security-Policy",name.equals("worker.js")?"default-src 'none'; script-src 'unsafe-eval'; connect-src 'self'":"default-src 'self'; media-src blob: 'self'; object-src 'none'; base-uri 'none'; form-action 'none'");
+      h.put("Content-Security-Policy",name.equals("worker.js")?"default-src 'none'; script-src 'wasm-unsafe-eval'; connect-src 'self'":"default-src 'self'; media-src blob: 'self'; object-src 'none'; base-uri 'none'; form-action 'none'");
       try{return new WebResourceResponse(type,null,200,"OK",h,getAssets().open(name));}catch(IOException ignored){}
      }
     }

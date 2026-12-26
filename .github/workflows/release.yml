@@ -122,7 +122,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api: [31, 33, 34, 35, 36]
+        api: [31, 32, 33, 34, 35, 36]
         scenario: [signed, measure]
     steps:
       - name: Load verified Android files from this workflow run
@@ -157,7 +157,10 @@ jobs:
           [[ "$TAG" == v2.1.0-beta.2 ]]
           git clone --depth 1 --branch main "https://github.com/$GH_REPO.git" code
           cd code
-          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          if [[ "$(git rev-parse HEAD)" != "$GITHUB_SHA" ]];then
+            echo 'Build superseded. Keeping the unverified draft private.'
+            exit 1
+          fi
           test "$(gh release view "$TAG" --json isDraft --jq .isDraft)" = true
           gh release download "$TAG" --dir verified
           (cd verified && echo "$MANIFEST  SHA256SUMS" | sha256sum -c - && sha256sum -c SHA256SUMS)

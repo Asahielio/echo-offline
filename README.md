@@ -10,14 +10,16 @@
 
 ## 2.1.0 Beta 2 备用下载
 
+分享时优先发[发布页](https://github.com/Asahielio/echo-offline/releases/tag/v2.1.0-beta.2)。下表固定到该版本，避免下载正在测试的开发包。
+
 | 系统 | 文件 |
 |---|---|
-| macOS 13+，Apple Silicon 和 Intel | [通用应用压缩包](downloads/Echo-Mac-Universal.zip) |
-| Windows x64 | [Intel 或 AMD 版](downloads/Echo-Windows-x64.exe) |
-| Windows ARM64 | [ARM 版](downloads/Echo-Windows-ARM64.exe) |
-| Android 9+，需较新 WebView | [APK](downloads/Echo-Android.apk) |
+| macOS 13+，Apple Silicon 和 Intel | [通用应用压缩包](https://github.com/Asahielio/echo-offline/blob/v2.1.0-beta.2/downloads/Echo-Mac-Universal.zip) |
+| Windows x64 | [Intel 或 AMD 版](https://github.com/Asahielio/echo-offline/blob/v2.1.0-beta.2/downloads/Echo-Windows-x64.exe) |
+| Windows ARM64 | [ARM 版](https://github.com/Asahielio/echo-offline/blob/v2.1.0-beta.2/downloads/Echo-Windows-ARM64.exe) |
+| Android 9 起可安装，建议 Android 12+ 和新版 WebView | [APK](https://github.com/Asahielio/echo-offline/blob/v2.1.0-beta.2/downloads/Echo-Android.apk) |
 
-打开对应文件页，选择 Download raw file。详见[使用说明](使用说明.txt)和 [SHA-256 校验值](downloads/SHA256SUMS)。
+打开对应文件页，选择 Download raw file。详见[使用说明](使用说明.txt)和 [SHA-256 校验值](https://github.com/Asahielio/echo-offline/blob/v2.1.0-beta.2/downloads/SHA256SUMS)。
 
 桌面端通过本机回环地址和浏览器运行，安卓版使用 WebView。内置 Vosk 英语模型。录音默认不保存。请使用有权使用的素材。转写可能误识别否定词，建议回听确认。
 

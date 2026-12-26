@@ -14,14 +14,14 @@ button,select{touch-action:manipulation}
 @media(max-width:780px),(pointer:coarse){
  button,select,input:not([type=checkbox]){min-height:44px;font-size:16px}
  input[type=checkbox]{width:20px;height:20px;vertical-align:middle}
- dialog{max-width:94vw;max-height:86dvh;overflow:auto;overscroll-behavior:contain}
+ dialog{max-width:94vw;max-height:86vh;max-height:86dvh;overflow:auto;overscroll-behavior:contain}
  main{padding-bottom:calc(32px + env(safe-area-inset-bottom))}
  #status,#advice,#heard,#en,#zh,article{overflow-wrap:anywhere}
- #lines{max-height:46dvh}
- #rating .rail,.lesson .rail:has(#record){display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+ #lines{max-height:46vh;max-height:46dvh}
+ #rating .rail,.lesson .practiceControls{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
  #record{grid-area:1/2}#listen{grid-area:1/1}
- #rating button,.lesson .rail:has(#record) button{padding:8px 2px}
- video{max-height:34dvh}
+ #rating button,.lesson .practiceControls button{padding:8px 2px}
+ video{max-height:34vh;max-height:34dvh}
 }
 @media(max-width:360px){nav button{font-size:14px;padding:4px}#brand{font-size:18px}}
 #notes{margin:16px 0;border-top:1px solid var(--edge);padding:12px 0}

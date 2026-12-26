@@ -4,7 +4,48 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const path=require('node:path');
 
+async function verifyControls(p){
+ // Geometry and real hit testing under OS-independent CSS viewport sizes.
+ const viewport=p.viewportSize();
+ const sizes=[[320,568],[360,800],[375,667],[393,852],[412,915],[430,932],[540,720],
+   [740,360],[768,1024],[844,390],[912,1368],[1024,640],[1280,720],[1536,864]];
+ for(const [width,height] of sizes){
+  await p.setViewportSize({width,height});
+  const issues=await p.evaluate(()=>{
+   const failures=[];
+   if(document.documentElement.scrollWidth>innerWidth+1)failures.push('horizontal overflow');
+   const narrow=matchMedia('(max-width:780px),(pointer:coarse)').matches;
+   for(const id of ['today','journal','config','speed','listen','record','importTake']){
+    const e=document.getElementById(id);
+    e.scrollIntoView({block:'center',behavior:'instant'});
+    const r=e.getBoundingClientRect();
+    const target=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);
+    if(!target||!(target===e||e.contains(target))||r.left<-.5||r.right>innerWidth+.5||
+       r.top<-.5||r.bottom>innerHeight+.5||r.width<24||r.height<(narrow?43.9:24))failures.push(id);
+   }
+   const a=$('listen').getBoundingClientRect(),b=$('record').getBoundingClientRect();
+   if(narrow&&(Math.abs(a.top-b.top)>1||a.right>b.left))failures.push('overlap');
+   return failures
+  });
+  assert.deepEqual(issues,[],width+'x'+height+' controls '+issues);
+  if(width===320||width===740||width===1280){
+   await p.click('#config');await p.waitForSelector('#settings[open]');
+   const safe=await p.evaluate(()=>{
+     const el=$('settings'),r=el.getBoundingClientRect();
+     return r.left>=-.5 && r.top>=-.5 && r.right<=innerWidth+.5 && r.bottom<=innerHeight+.5 &&
+       el.scrollWidth<=el.clientWidth+1
+   });
+   assert(safe,'Settings outside '+width+'x'+height);
+   await p.click('#settings form button')
+  }
+ }
+ await p.setViewportSize(viewport);
+ await p.evaluate(()=>scrollTo(0,0));
+ console.log('PASS practice controls hit tests at 14 viewport sizes and settings dialog at three sizes')
+}
+
 async function verifyEntry(p){
+ await verifyControls(p);
  await p.selectOption('#speed','.8');
  await p.click('#listen');
  await p.waitForFunction(()=>activeAudio?.currentTime>.04);

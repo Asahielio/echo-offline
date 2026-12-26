@@ -168,7 +168,8 @@ setInterval(()=>{
   phase=stage;set('phase',['复习 · 回忆到期句','精听 · 尝试盲听','跟读 · 录下你的声音','角色 · 试试我来演','总结 · 重练难句','时间到 · 可继续'][phase]);
  }
  elapsed+=Math.min(diff/1000,1.5);
- set('timer',fmt(Math.max(0,minutes*60-elapsed)));
+ const display=fmt(Math.max(0,minutes*60-elapsed));
+ if($('timer').textContent!==display)set('timer',display);
  if(left>0&&elapsed>=minutes*60)notify('本次计划时间已到，可以结束或继续练习')
 },500);
 function play(r,before=false,hands=false,after=null){

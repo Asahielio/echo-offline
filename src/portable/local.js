@@ -35,7 +35,9 @@ async function recognizeTake(pcm,epoch){
       if(cancelLocal)cancelLocal(problem);else releaseLocal()
      };
      current.on('load',m=>m.result?ok():failWorker('模型不可用，请检查本机存储空间'));
-     current.on('error',()=>failWorker('本地识别未能启动，请检查存储空间或重新打开 Echo'));
+     current.on('error',()=>failWorker(location.hostname==='appassets.androidplatform.net'
+      ?'本地识别未能启动。仍可回听和自评，请更新系统 WebView、检查存储空间后重试。'
+      :'本地识别未能启动。仍可回听和自评，请更新浏览器、检查存储空间后重试。'));
      current.worker.onerror=()=>failWorker('识别进程已停止，请检查浏览器与可用内存')
     })
    }
