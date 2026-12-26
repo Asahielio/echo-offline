@@ -93,33 +93,27 @@ device shell getprop ro.product.cpu.abi
 device shell dumpsys webviewupdate |grep 'Current WebView package'
 device shell svc power stayon true
 device shell input keyevent 82
-device install --no-incremental Echo-Android.apk
 pkg=app.echo.offline.practice
-device shell am start -W -n "$pkg/.Main"
+for attempt in $(seq 1 20);do
+  if device shell dumpsys window | grep -E 'mCurrentFocus=.*[Ll]auncher';then break;fi
+  sleep 1
+done
 if [[ "$STAGE" == routing ]];then
-  echo "Checking the UI on the signed candidate"
-  python3 -IB entry.py || touch entry.failed
+  echo 'Exercise the audio-routing test build in a fresh install'
+  device install --no-incremental testhost/probe.apk
 else
-  python3 -IB entry.py
+  device install --no-incremental Echo-Android.apk
 fi
+device shell am start -W -n "$pkg/.Main"
+device shell dumpsys window | grep mCurrentFocus || true
+python3 -IB entry.py
 device shell am force-stop "$pkg"
-device uninstall "$pkg"
-device install --no-incremental qa-Echo-Android.apk
+if [[ "$STAGE" != routing ]];then
+  device uninstall "$pkg"
+  device install --no-incremental qa-Echo-Android.apk
+fi
 device install --no-incremental qa-aligned.apk
 device shell pm grant "$pkg" android.permission.RECORD_AUDIO
-if [[ "$STAGE" == routing ]];then
-  for config in baseline routing;do
-    if [[ $config == routing ]];then
-      device install -r --no-incremental testhost/probe.apk
-      device shell pm grant "$pkg" android.permission.RECORD_AUDIO
-    fi
-    echo "Microphone probe: $config"
-    device shell am instrument -w -r -e mode route app.echo.offline.qa/.Check |tee "$config.log"
-    grep -q 'stream=PASS' "$config.log"
-  done
-  test ! -e entry.failed
-  exit 0
-fi
 measure(){
   local profile=$1 count=$2 mode=$3
   echo "WebView test $profile, $mode ($count)"
@@ -143,7 +137,9 @@ measure(){
   grep -q 'stream=PASS' "$profile.log" || { tail -12 "$profile.log"; device logcat -d -b crash |tail -10;exit 1; }
   python3 -IB score.py "$profile.log" voices "$count"
 }
-if [[ $API == 35 ]];then
+if [[ $STAGE == routing ]];then
+  measure verify 4 mic
+elif [[ $API == 35 ]];then
   measure shipped 48 mic
 else
   measure shipped 4 idle

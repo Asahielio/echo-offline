@@ -56,13 +56,13 @@ jobs:
           if($LASTEXITCODE -ne 0){throw 'Cannot load test harness'}
           ./windows.ps1 -Tag $env:TAG
   android:
-    name: Android ${{ matrix.api }} / candidate audio routing
+    name: Android ${{ matrix.api }} / offline audio permission and picker
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        api: [35]
+        api: [34, 35, 36]
     permissions: {}
     steps:
       - name: Check the release signature, install, test permission UI and measure offline speech
