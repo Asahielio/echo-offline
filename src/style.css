@@ -36,3 +36,8 @@ button:disabled{cursor:default}
 @media(max-width:440px){#recordFile small{font-size:12px}#recordFile{gap:4px 8px}}
 #serviceWarning,#starting{padding:12px 16px;border-radius:12px;background:#fff1e3;color:#70432c;margin-top:14px}
 #starting{background:var(--soft);color:var(--ink)}
+
+#actor,#mode{min-width:0;max-width:100%;text-overflow:ellipsis}
+#info{overflow-wrap:anywhere}
+
+.lesson .practiceControls{gap:8px}

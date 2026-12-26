@@ -33,11 +33,11 @@ window.qaMovie=async function (b64) {
  await wait(()=>!get('room').hidden,'start');
  get('all').click();
  ensure(get('en').textContent==='Is this seat taken?','VTT voice cue');
- async function play(label,from,target){
+ async function play(label,from,target,control='listen'){
   let advanced=false;
   const progress=()=>{if(!video.paused&&video.currentTime>=from+.2&&video.currentTime<=target-.16)advanced=true};
   video.addEventListener('timeupdate',progress);
-  get('listen').click();
+  get(control).click();
   await wait(()=>advanced&&video.paused&&get('status').textContent===label,'playback '+label,16000);
   video.removeEventListener('timeupdate',progress);
   const at=video.currentTime;
@@ -53,13 +53,56 @@ window.qaMovie=async function (b64) {
  get('mode').selectedIndex=2;
  get('mode').dispatchEvent(new Event('change',{bubbles:true}));
  ensure(get('peek').textContent==='揭晓原句','role needs a hint');
- const prompt=await play('轮到你了',.2,2.42);
- ensure(prompt<2.5,'next voice started');
+ let leaked=false;
+ const hear=()=>{if(!video.paused&&!video.seeking&&video.currentTime>=2.5)leaked=true};
+ const watch=setInterval(hear,15);
+ let prompt;
+ try{prompt=await play('轮到你了 · 未录音',.2,2.5)}finally{clearInterval(watch)}
+ ensure(!leaked&&Math.abs(prompt-2.5)<.045&&!capture&&!requesting,'next voice started');
  get('peek').click();
  ensure(get('en').textContent==='Go ahead. I was just leaving.','target line');
  select('speed','.8');
- const response=await play('播放结束',2.5,5.32);
+ const response=await play('播放结束',2.5,5.32,'original');
  ensure(video.playbackRate===.8,'rate');
- return {first,prompt,response,rate:video.playbackRate,paused:video.paused}
+ const rate=video.playbackRate;
+ select('mode','听后跟读');select('actor','');select('mode','逐句暂停');select('speed','1.2');
+ ensure(get('all').hidden&&get('next').textContent==='下一句','sequential controls');
+ const stepStart=await play('本句结束',.2,2.02);
+ ensure(get('en').textContent==='Is this seat taken?','step should wait');
+ ensure(get('listen').textContent==='继续','continue action');get('listen').click();
+ await wait(()=>video.currentTime>4.9&&video.paused&&get('status').textContent==='本段结束'&&get('listen').textContent==='重播','advance by click');
+ const stepEnd=video.currentTime;
+ await pause(450);
+ ensure(stepEnd>5.27&&stepEnd<5.57&&video.paused&&Math.abs(video.currentTime-stepEnd)<.01,'step did not stay paused');
+ ensure(!capture&&!requesting&&!busy&&get('en').textContent==='Go ahead. I was just leaving.','one click, no mic');
+ get('today').click();await wait(()=>!get('home').hidden,'return home');
+ get('importBtn').click();
+ const gap='WEBVTT\n\n00:00.100 --> 00:00.480\n<v A>One.</v>\n\n00:05.650 --> 00:05.980\n<v 角色乙>Two.</v>\n';
+ file('subs',new File([gap],'echo-gap.vtt',{type:'text/vtt'}));
+ file('file',new File([Uint8Array.from(atob(b64),c=>c.charCodeAt(0))],'gap.mp4',{type:'video/mp4'}));
+ get('add').click();
+ await wait(()=>!get('importer').open&&get('chosen').textContent==='echo-gap.vtt','gap import');
+ get('start').click();await wait(()=>!get('room').hidden,'gap start');
+ select('actor','角色乙');select('mode','我来演');select('speed','1');
+ let lead=false,leak=false;
+ const observe=()=>{if(!video.paused&&!video.seeking){
+  if(video.currentTime>=.1&&video.currentTime<.5)lead=true;
+  if(video.currentTime>=5.65)leak=true
+ }};
+ video.addEventListener('playing',observe);
+ const interval=setInterval(observe,20);
+ try{
+  get('listen').click();
+  await wait(()=>video.paused&&!video.seeking&&get('status').textContent==='轮到你了 · 未录音','gap prompt',14000);
+ }finally{clearInterval(interval);video.removeEventListener('playing',observe)}
+ const gapStop=video.currentTime;
+ ensure(lead&&!leak&&Math.abs(gapStop-5.65)<.045,'gap position');
+ get('peek').click();ensure(get('en').textContent==='Two.','localized role');
+ select('actor','A');
+ get('listen').click();
+ await wait(()=>video.paused&&!video.seeking&&get('status').textContent==='轮到你了 · 未录音','first cue');
+ const firstCue=video.currentTime;
+ ensure(Math.abs(firstCue-.1)<.045&&!capture&&!requesting&&get('listen').textContent==='练习结束','first cue or unwanted recording');
+ return {first,prompt,response,rate,paused:video.paused,stepStart,stepEnd,gapStop,firstCue}
 };
 true;

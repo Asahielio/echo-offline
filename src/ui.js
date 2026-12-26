@@ -24,6 +24,8 @@ let catalog,log=[],latest=new Map(),chosen='demo',minutes=25,course,queue=[],idx
 let phase=-1,elapsed=0,lastTick=0,dirty=false,busy=false,take=null,saving=false,job=0,mediaEpoch=0;
 const video=$('movie'), fmt=s=>Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0');
 const current=()=>queue[idx], roleMode=()=> $('mode').selectedIndex===2;
+const stepMode=()=>$('mode').selectedIndex===4;
+const inSequence=()=>roleMode()||stepMode();
 const line=r=>chosen+':'+r.id;
 function due(e){return e.stamp+[5/1440,1,3,7][e.rating]*86400000<=Date.now()}
 async function refresh(){
@@ -47,15 +49,16 @@ function shelf(){
  buttons('minutes').forEach(b=>b.classList.toggle('on',Number(b.textContent)===minutes))
 }
 buttons('minutes').forEach(b=>b.onclick=()=>{minutes=Number(b.textContent);shelf()});
-let frame,activeAudio,speechTimer;
+let stopTimer,activeAudio,speechTimer,waiting=false;
 function quiet(){
- mediaEpoch++;cancelAnimationFrame(frame);clearTimeout(speechTimer);video.pause();
+ mediaEpoch++;clearTimeout(stopTimer);clearTimeout(speechTimer);video.onerror=video.onloadedmetadata=video.onseeked=null;video.pause();
  if(activeAudio){activeAudio.pause();URL.revokeObjectURL(activeAudio.src);activeAudio=null}
  window.speechSynthesis?.cancel()
 }
 function askLeave(){return !dirty||confirm('本次跟读还没有保存，确定放弃吗？')}
 $('pair').onclick=()=>{if(take&&!busy)play(current(),false,false,()=>replay(take.pcm))};
 function reset(){
+ waiting=false;$('original').hidden=true;
  $('pair').hidden=true;
  job++;quiet();abortCapture();if(busy)api('stop','').catch(()=>{});
  busy=dirty=false;take=null;$('result').hidden=true;$('record').disabled=false;
@@ -79,7 +82,7 @@ $('back').onclick=$('today').onclick=$('brand').onclick=goHome;
 function schedule(){
  const actor=$('actor').value;
  let rows=course.rows.filter(r=>r.en.trim()&&(!actor||r.role===actor));
- if(!all){
+ if(!all&&!inSequence()){
   function priority(r){
    const e=latest.get(line(r));
    if(e&&due(e))return e.rating;
@@ -90,6 +93,9 @@ function schedule(){
   }
   rows=rows.sort((a,b)=>priority(a)-priority(b)).slice(0,minutes*2)
  }
+ // Sequence modes neither truncate the cast nor reorder the conversation for review.
+ if(inSequence()&&course.url)rows.sort((a,b)=>a.a-b.a||a.id-b.id);
+ $('all').hidden=inSequence();
  queue=rows;idx=0;set('all',all?'今日练习':'全部台词');$('search').value='';render()
 }
 function render(){
@@ -97,15 +103,20 @@ function render(){
  $('notes').open=false;
  for(const k of ['vocab','meaning','correction','speaker'])$(k).value=latest.get(line(r))?.[k]||'';
  hidden=[1,2].includes($('mode').selectedIndex);reveal();
- set('progress',(all?'全部':'今日')+'　'+(idx+1)+' / '+queue.length);
+ set('progress',(inSequence()?'按顺序':all?'全部':'今日')+'　'+(idx+1)+' / '+queue.length);
  set('info',[r.role,r.b?fmt(r.a)+' – '+fmt(r.b):chosen==='demo'&&r.en===demo[r.id]?.en?'内置示范':'本机朗读',r.flagged?'台词待核':'',latest.has(line(r))?'复习':'新句'].filter(Boolean).join(' · '));
  $('prev').disabled=!idx;set('next',idx===queue.length-1?'完成':'下一句');
- set('listen',roleMode()?'听前情':'▶ 听原声');
- set('status',roleMode()?'先听前情，轮到你时接话。':$('mode').selectedIndex===3?'建议佩戴耳机，同步练习只回听。':$('power').value==='off'?'省电模式 · 默认只回听和自评。':$('power').value==='manual'?'录好后，点「本地识别」查看转写。':'点跟读开始录音，或直接自评。');
+ set('status',roleMode()?'只练已标注的角色。听完前情停下，揭晓后可听原声。':stepMode()?'每句播完就停，点「继续」听下一句。':$('mode').selectedIndex===3?'建议佩戴耳机，同步练习只回听。':$('power').value==='off'?'省电模式 · 默认只回听和自评。':$('power').value==='manual'?'录好后，点「本地识别」查看转写。':'点跟读开始录音，或直接自评。');
  list()
 }
+function actionLabel(){
+ const last=idx===queue.length-1;
+ $('original').hidden=!(roleMode()&&waiting);
+ set('listen',waiting&&inSequence()?(last?(roleMode()?'练习结束':'重播'):'继续'):roleMode()&&hidden?'听前情':'▶ 听原声')
+}
 function reveal(){
- set('en',hidden?'先听，再说出来。':current().en);set('zh',hidden?'':current().zh||'');
+ set('en',hidden?(roleMode()?'听完前情，换你接话。':'先听，再说出来。'):current().en);set('zh',hidden?'':current().zh||'');
+ actionLabel();
  set('peek',hidden?'揭晓原句':'隐藏原句')
 }
 function list(){
@@ -124,10 +135,12 @@ function list(){
  if(active)$('lines').scrollTop=active.offsetTop-$('lines').firstChild.offsetTop-80
 }
 $('search').oninput=list;
-function move(i){
+function move(i,listen=false){
  if(saving||!askLeave())return;
  if(i>=queue.length)return goHomeConfirmed();
- reset();idx=Math.max(0,i);render()
+ reset();idx=Math.max(0,i);render();
+ // Only a deliberate next-button press starts playback. It never requests the microphone.
+ if(listen)play(current(),roleMode())
 }
 function goHomeConfirmed(){dirty=false;notify('本轮结束，已自评的练习已保存');return goHome()}
 $('prev').onclick=()=>move(idx-1);$('next').onclick=()=>move(idx+1);
@@ -135,10 +148,19 @@ $('peek').onclick=()=>{hidden=!hidden;reveal();list()};
 $('all').onclick=()=>{if(saving||!askLeave())return;reset();all=!all;schedule()};
 let priorActor='',priorMode=0;
 $('actor').onchange=$('mode').onchange=e=>{
- if(saving||!askLeave()){$('actor').value=priorActor;$('mode').selectedIndex=priorMode;return}
+ const restore=()=>{$('actor').value=priorActor;$('mode').selectedIndex=priorMode};
+ if(saving)return restore();
+ if(roleMode()&&$('actor').options.length<2){
+  restore();notify('请先标注角色。在「生词与台词校对」中标注角色，自评保存后重新进入。');return
+ }
+ if(!askLeave())return restore();
+ const wasOrdered=priorMode===2||priorMode===4;
  reset();
- if(roleMode()&&!$('actor').value&&$('actor').options.length>1)$('actor').selectedIndex=1;
- if(priorActor!==$('actor').value)schedule();else render();
+ if(roleMode()&&!$('actor').value){
+  if(e.target===$('actor'))$('mode').selectedIndex=0;
+  else $('actor').selectedIndex=1
+ }
+ if(priorActor!==$('actor').value||inSequence()!==wasOrdered)schedule();else render();
  priorActor=$('actor').value;priorMode=$('mode').selectedIndex
 };
 $('start').onclick=async()=>{
@@ -154,7 +176,12 @@ $('start').onclick=async()=>{
   set('name',course.title);set('phase','准备练习');set('source',item.url?'点击听原声后加载媒体':item.imported?'本机语音 · 导入文本':'Alex 和 Robin · 离线示范');
   $('cover').hidden=false;video.hidden=true;
   const roles=[...new Set(course.rows.map(r=>r.role).filter(n=>n&&!['未标注','原文','未知','多人'].includes(n)))];
+  if(item.url){
+   const timed=course.rows.slice().sort((a,b)=>a.a-b.a||a.id-b.id);
+   course.previous=new Map(timed.map((r,i)=>[r,timed[i-1]]))
+  }
   $('actor').replaceChildren(new Option('全部角色',''),...roles.map(n=>new Option(n,n)));
+  $('stepMode').disabled=$('stepMode').hidden=!item.url;
   $('actor').hidden=!roles.length;priorActor='';priorMode=$('mode').selectedIndex=0;
   screen('room');schedule();set('timer',fmt(minutes*60))
  }finally{$('start').disabled=false}
@@ -172,30 +199,86 @@ setInterval(()=>{
  if($('timer').textContent!==display)set('timer',display);
  if(left>0&&elapsed>=minutes*60)notify('本次计划时间已到，可以结束或继续练习')
 },500);
+// Play only the last five seconds of the actual lead-in. Seek to the cue while paused.
+function cueWindow(r,previous,before){
+ if(!before)return {a:r.a,b:r.b,stop:r.b};
+ const stop=r.a;
+ if(!previous||!Number.isFinite(previous.a)||previous.a>=stop)return {a:stop,b:stop,stop};
+ const b=Math.min(previous.b||stop,Math.max(0,stop-.08));
+ if(b<=previous.a)return {a:stop,b:stop,stop};
+ return {a:Math.max(previous.a,b-5),b,stop}
+}
+function playMedia(r,previous,before,token,done){
+ const {a,b,stop}=cueWindow(r,previous,before);
+ if(!video.src)video.src=course.url;
+ video.hidden=false;$('cover').hidden=true;
+ const currentPlay=()=>token===mediaEpoch&&!document.hidden;
+ function error(){
+  if(!currentPlay())return;
+  quiet();set('status','无法播放，请检查本地文件、编码和字幕时间。')
+ }
+ video.onerror=error;
+ const rate=Number($('speed').value);
+ video.playbackRate=rate;
+ const seek=()=>{
+  if(!currentPlay())return;
+  video.pause();
+  if(b===stop&&a<b)return done();
+  if(stop>video.duration)return error();
+  // Some players discard a seek made before metadata is loaded. Wait for the
+  // paused seek to finish before prompting (or arming the optional microphone).
+  const settled=()=>{
+   if(!currentPlay()||video.seeking||Math.abs(video.currentTime-stop)>.08)return;
+   video.onseeked=null;clearTimeout(stopTimer);done()
+  };
+  video.onseeked=settled;
+  stopTimer=setTimeout(error,12000);
+  video.currentTime=stop;settled()
+ };
+ if(a>=b){
+  if(video.readyState>=1)return seek();
+  set('status','正在定位台词…');
+  video.onloadedmetadata=()=>{
+   video.onloadedmetadata=null;clearTimeout(stopTimer);seek()
+  };
+  stopTimer=setTimeout(error,12000);
+  video.preload='metadata';video.load();return
+ }
+ if(!capture)set('status',before?'正在播放前情…':'正在播放原声…');
+ video.currentTime=a;
+ const tick=()=>{
+  if(!currentPlay())return;
+  if(video.ended){
+   if(a>=video.duration||b>video.duration+.25)return error();
+   return seek()
+  }
+  const left=(b-video.currentTime)*1000/rate;
+  if(!video.seeking&&left<=9)return seek();
+  // Sleep between checks. Only the last few milliseconds require a fine timer.
+  stopTimer=setTimeout(tick,video.seeking||video.readyState<2?80:Math.min(300,Math.max(4,left-8)))
+ };
+ video.play().then(tick,error)
+}
 function play(r,before=false,hands=false,after=null){
  quiet();const token=mediaEpoch;
  const done=()=>{
   if(token!==mediaEpoch)return;
-  set('status',before?'轮到你了':'播放结束');
   if(after)return after();
+  if(before||stepMode()){
+   waiting=true;actionLabel();
+   set('status',before?'轮到你了 · 未录音':idx===queue.length-1?'本段结束':'本句结束');
+   return
+  }
+  set('status','播放结束');
+  if(roleMode())return;
   if(hands&&!dirty&&!busy&&$('hands').checked&&!document.hidden)
    speechTimer=setTimeout(()=>{if(token===mediaEpoch)record()},300)
  };
- const previous=course.rows[course.rows.indexOf(r)-1];
- if(before&&!previous)return done();
+ const previous=course.previous?course.previous.get(r):course.rows[course.rows.indexOf(r)-1];
  if(course.url&&r.b){
-  if(!video.src)video.src=course.url;
-  video.hidden=false;$('cover').hidden=true;
-  const a=before?Math.max(previous.a,r.a-5):r.a,b=before?r.a-.08:r.b;
-  if(a>=b)return done();
-  video.currentTime=a;video.playbackRate=Number($('speed').value);
-  const tick=()=>{
-   if(mediaEpoch!==token)return;
-   if(video.currentTime>=b-.008||video.ended){video.pause();done()}
-   else frame=requestAnimationFrame(tick)
-  };
-  video.play().then(tick).catch(()=>{if(token===mediaEpoch)set('status','无法播放，请检查本地文件和编码')})
+  playMedia(r,previous,before,token,done)
  }else{
+  if(before&&!previous)return done();
   const spoken=before?previous:r;
   if(chosen==='demo'&&spoken.en===demo[spoken.id]?.en){
    const name='line'+spoken.id+'.wav';
@@ -223,13 +306,45 @@ function play(r,before=false,hands=false,after=null){
  }
 }
 window.speechSynthesis?.getVoices();
-$('listen').onclick=()=>{if(!busy&&!capture&&!requesting)play(current(),roleMode()&&hidden,true)};
+$('listen').onclick=()=>{
+ if(busy||capture||requesting||saving)return;
+ if(waiting&&inSequence()){
+  if(idx+1<queue.length||roleMode())return move(idx+1,true);
+  waiting=false;actionLabel()
+ }
+ play(current(),roleMode()&&hidden,true)
+};
+$('original').onclick=()=>{
+ if(!busy&&!capture&&!requesting&&!saving&&roleMode()&&waiting)play(current())
+};
+$('listen').onkeydown=e=>{if(e.repeat&&['Enter',' '].includes(e.key))e.preventDefault()};
 $('importBtn').onclick=()=>$('importer').showModal();
+function cueText(text){
+ // Only decode text entities after removing markup. Subtitles are never HTML.
+ const named={amp:'&',lt:'<',gt:'>',nbsp:' ',quot:'"',apos:"'",lrm:'',rlm:''};
+ return text.replace(/&(amp|lt|gt|nbsp|quot|apos|lrm|rlm|#39|#x27);/gi,
+  (_,key)=>named[key.toLowerCase()]??"'").replace(/[\u200E\u200F\u202A-\u202E\u2066-\u2069]/g,'').replace(/\s+/g,' ').trim()
+}
+function cueVoice(raw){
+ const text=raw.slice(0,5000).trim();
+ const voices=Array.from(text.matchAll(/<v(?:\.[^\s<>]+)*\s+([^<>]+)>/gi),m=>cueText(m[1]));
+ const clean=cueText(text.replace(/<[^<>]*>/g,''));
+ if(voices.length){
+  // A conversation in one cue must not become one actor's line.
+  const role=voices[0].length<=80&&voices.every(v=>v===voices[0])&&/^(?:<[^<>]*>\s*)*<v[.\s]/i.test(text)?voices[0]:'';
+  return {en:clean,role}
+ }
+ const label=clean.match(/^([\p{L}\p{M}][\p{L}\p{M}\p{N} .’'·_-]{0,39})[:：]\s*(.+)$/u);
+ if(label&&!(label[2].startsWith('//')||/^(?:https?|ftp|file|mailto)$/i.test(label[1]))){
+  return {en:label[2],role:label[1].trim()}
+ }
+ return {en:clean,role:''}
+}
 function parse(raw){
  const timed=raw.includes('-->');
  const stamp=t=>t.replace(',','.').split(':').reduce((a,v)=>a*60+Number(v),0);
  const rows=[];
- for(const block of raw.replace(/\r/g,'').trim().split(timed?/\n\s*\n/:/\n/)){
+ for(const block of raw.replace(/\r\n?/g,'\n').trim().split(timed?/\n\s*\n/:/\n/)){
   let a,b,text=block;
   if(timed){
    const parts=block.split('\n'),j=parts.findIndex(s=>s.includes('-->'));
@@ -239,9 +354,8 @@ function parse(raw){
    a=stamp(m[1]);b=stamp(m[2]);if(!(b>a&&b<86400))continue;
    text=parts.slice(j+1).join(' ')
   }
-  const clean=text.slice(0,5000).replace(/^<v(?:\.\w+)*\s+([^>]+)>/i,'$1: ').replace(/<[^>]*>/g,'').trim();if(!clean)continue;
-  const m=clean.match(/^([A-Za-z .'-]{1,35})[:：]\s*(.+)$/);
-  rows.push({a,b,id:rows.length,en:(m?m[2]:clean).slice(0,1000),role:m?.[1]||''})
+  const {en,role}=cueVoice(text);if(!en)continue;
+  rows.push({a,b,id:rows.length,en:en.slice(0,1000),role})
  }
  return rows
 }
@@ -360,20 +474,38 @@ $('wav').onchange=async()=>{
   if(file.size>6000000)throw Error('文件过大，请选择 15 秒内的 16 位 PCM WAV 录音。');
   const {raw,rate}=readWav(await file.arrayBuffer());
   if(token!==job||requesting||busy||capture||saving||$('room').hidden||document.hidden)return;
-  const size=Math.round(rate*.02);
-  const c={samples:0,voice:0,clipped:0,begin:-1,end:0,shadow:false};
-  for(let i=0;i<raw.length;i+=size)measureVoice(c,raw.subarray(i,i+size),rate);
+  const c=fileVoice(raw,rate);
   if(!enoughSpeech(c,rate))throw Error('未听到清晰人声，请检查文件或调高灵敏度。');
   if(take&&!askLeave())return;
   reset();dirty=true;showTake(c,rate,raw,true)
  }catch(e){notify(e.message)}
  finally{$('wav').value=''}
 };
-function measureVoice(c,data,rate){
+// Quiet local files can have clear syllables below the microphone threshold.
+// The fallback never changes live microphone sensitivity or the noisy-room preset.
+function fileVoice(raw,rate){
+ const step=Math.max(1,Math.round(rate*.02));
+ const fresh=()=>({samples:0,voice:0,clipped:0,begin:-1,end:0,shadow:false});
+ const c=fresh(),levels=[];
+ const threshold=Number($('sensitivity').value);
+ for(let i=0;i<raw.length;i+=step)levels.push(measureVoice(c,raw.subarray(i,i+step),rate,threshold));
+ if(enoughSpeech(c,rate)||threshold!==.012||levels.length<12)return c;
+ const sorted=levels.slice().sort((a,b)=>a-b);
+ const floor=sorted[Math.floor(sorted.length*.1)],speech=sorted[Math.floor(sorted.length*.9)];
+ if(speech<Math.max(.0045,floor*2.5))return c;
+ const gate=Math.max(.0035,Math.min(.009,floor*2));
+ const low=fresh();low.samples=c.samples;low.clipped=c.clipped;
+ for(let i=0;i<levels.length;i++)if(levels[i]>gate){
+  const start=i*step,end=Math.min((i+1)*step,raw.length);
+  low.voice+=end-start;if(low.begin<0)low.begin=start/rate;low.end=end/rate
+ }
+ return low
+}
+function measureVoice(c,data,rate,threshold=Number($('sensitivity').value)){
  let energy=0;
  for(const x of data){energy+=x*x;if(Math.abs(x)>.99)c.clipped++}
  const rms=Math.sqrt(energy/data.length);
- if(rms>Number($('sensitivity').value)){
+ if(rms>threshold){
   c.voice+=data.length;
   if(c.begin<0)c.begin=c.samples/rate;
   c.end=(c.samples+data.length)/rate
@@ -412,7 +544,7 @@ function showTake(c,rate,raw,imported){
  $('pair').hidden=false;$('result').hidden=false;$('review').disabled=!take.eligible||!catalog.asr;
  $('mistake').disabled=true;set('heard','');set('advice','');
  set('report',(imported?'导入录音 ':'跟读 ')+(c.end-c.begin).toFixed(2)+' 秒'+(current().b?'　原片段 '+(current().b-current().a).toFixed(2)+' 秒':''));
- hidden=false;reveal();list();set('listen','▶ 听原声');
+ waiting=false;hidden=false;reveal();list();
  set('status',!take.eligible?'同步或录音质量不足，仅供回听':'录音完成，可回听后自评');
  if(take.eligible&&$('power').value==='auto'&&catalog.asr)analyze('ASR');
  else set('review','本地识别')
@@ -457,8 +589,8 @@ async function analyze(mode){
   t.heard=res.text;t.model=mode;t.flag=false;
   t.note=differs?'两次结果不同，请手动核对':current().flagged?'原台词待核，仅供对照':compare(current().en,t.heard);
   if(res.uncertain?.length)t.note='建议先回听「'+res.uncertain.join('、')+'」，模型对这些词把握较低。'+(t.note.startsWith('识别内容一致')?'':t.note);
-  set('heard','听到 · '+t.heard);set('advice',t.note);set('status',(res.lite?'Vosk':mode==='ASR'?'Qwen':'Whisper')+' · '+res.seconds+' 秒 · 仅供参考');
-  set('model',res.lite?'Vosk · 空闲 30 秒释放':'本次模型耗时 '+res.seconds+' 秒 · MLX 峰值 '+(res.peak/1073741824).toFixed(2)+' GiB · 进程采样峰值 '+(res.rss/1073741824).toFixed(2)+' GiB · 空闲约 60 秒释放');
+  set('heard','听到 · '+t.heard);set('advice',t.note);set('status',(res.lite?'Moonshine Tiny':mode==='ASR'?'Qwen':'Whisper')+' · '+res.seconds+' 秒 · 仅供参考');
+  set('model',res.lite?'Moonshine Tiny · 空闲 30 秒释放':'本次模型耗时 '+res.seconds+' 秒 · MLX 峰值 '+(res.peak/1073741824).toFixed(2)+' GiB · 进程采样峰值 '+(res.rss/1073741824).toFixed(2)+' GiB · 空闲约 60 秒释放');
   $('mistake').disabled=false
  }catch(e){if(id===job)set('status',e.message)}
  finally{
@@ -504,7 +636,7 @@ buttons('rating').forEach((btn,rating)=>btn.onclick=async()=>{
   await api('save',new Blob([JSON.stringify(meta)+'\n',take?.pcm||'']));
   latest.set(meta.line,{...meta,stamp:Date.now()});
   dirty=false;saving=false;reset();
-  if(!rating&&queue.length<minutes*3&&!queue.slice(idx+1).includes(r)&&idx+1<queue.length)queue.splice(idx+4,0,r);
+  if(!rating&&!inSequence()&&queue.length<minutes*3&&!queue.slice(idx+1).includes(r)&&idx+1<queue.length)queue.splice(idx+4,0,r);
   if(++idx>=queue.length)return goHomeConfirmed();
   render()
  }catch(e){notify(e.message)}finally{saving=false}
@@ -601,7 +733,7 @@ async function boot(){
    if(['auto','manual','off'].includes(value))$('power').value=value
   }catch{}
   set('date','离线版 · 本机存储');
-  set('model','Vosk 英语 · 离线识别，首次加载需数秒。记录保存在当前设备，清理应用或浏览器数据会删除记录。');
+  set('model','Moonshine Tiny 英语 · 离线识别，首次加载需数秒。记录保存在当前设备，清理应用或浏览器数据会删除记录。');
   $('review').textContent='离线识别'
  }else if(web){
   set('model','网页体验版 · 录音和练习仅保存在此浏览器，清除站点数据将删除记录。AI 转写需要 Mac 本地版和模型。');

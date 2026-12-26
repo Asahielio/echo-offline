@@ -9,7 +9,7 @@ function practice(provider){
  const buttons=Array.from({length:4},()=>({})),items=[],messages=[];
  const sample={id:2,en:'Two.',role:'Alex'};
  const state={capture:null,requesting:false,busy:false,saving:false,dirty:true,quiet(){},
-  take:{heard:'two',duration:1.6,pcm:new Int16Array(25600)},current:()=>sample,line:()=>'demo:2',course:{title:'Example'},
+  take:{heard:'two',duration:1.6,pcm:new Int16Array(25600)},inSequence:()=>false,current:()=>sample,line:()=>'demo:2',course:{title:'Example'},
   crypto:provider,buttons:()=>buttons,$:key=>key==='keep'?{checked:true}:{value:''},notify:m=>messages.push(m),
   api:async (route,blob)=>{
     assert.equal(route,'save');

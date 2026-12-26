@@ -1,5 +1,7 @@
 # Echo Offline 2.1.0 Beta 2 兼容性与本地识别验收
 
+[新版 Beta 3 的识别与播放对照](BETA3.md)
+
 [公开下载](https://github.com/Asahielio/echo-offline/releases/tag/v2.1.0-beta.2) · [安装和使用](../INSTALL.md) · [发布时的代码与校验值](https://github.com/Asahielio/echo-offline/tree/v2.1.0-beta.2)
 
 2026-12-26，构建 215。下面的数据来自 GitHub 公开下载的文件。另有发布前的故障复现和对照，单独标注。测试以一个人离线跟读为目标。

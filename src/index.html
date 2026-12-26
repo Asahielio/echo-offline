@@ -28,13 +28,13 @@
 <div id="cover"><span>♪</span><p id="source"></p></div>
 </div>
 <div class="lesson">
-<div class="rail"><select aria-label="练习模式" id="mode"><option>听后跟读</option><option>盲听复述</option><option>我来演</option><option>同步影子</option></select>
+<div class="rail"><select aria-label="练习模式" id="mode"><option>听后跟读</option><option>盲听复述</option><option>我来演</option><option>同步影子</option><option id="stepMode" hidden disabled>逐句暂停</option></select>
 <select aria-label="角色" id="actor"></select><select aria-label="播放速度" id="speed"><option value="1">1.0×</option><option value=".8">0.8×</option><option value=".65">0.65×</option><option value="1.2">1.2×</option></select>
-<button id="pair">原声对比</button><button id="peek">隐藏原句</button></div>
+<button id="original" hidden>听原声</button><button id="pair">原声对比</button><button id="peek">隐藏原句</button></div>
 <small id="info"></small><h2 id="en"></h2><p id="zh"></p>
 <div class="rail practiceControls"><button id="prev">上一句</button><button id="listen">▶ 听原声</button><button id="record" class="primary">● 跟读</button><button id="next">下一句</button></div>
 <progress id="meter" max="1" value="0" aria-label="麦克风电平" hidden></progress>
-<p id="status" role="status"></p>
+<p id="status" role="status" aria-live="polite"></p>
 <div id="recordFile"><button id="importTake" type="button">导入跟读录音</button>
 <small>16 位 PCM WAV · 最长 15 秒</small>
 <input id="wav" type="file" accept=".wav,audio/wav,audio/x-wav" hidden></div>
@@ -64,7 +64,7 @@
 <small>录音只在本机处理。打分后保存练习和转写，原音默认不留存。记录可逐条删除。离开页面会停止采集。语音提示仅供复听参考。</small></dialog>
 <dialog id="importer"><form method="dialog"><button>关闭</button></form><h2>导入本地练习</h2>
 <label>字幕 SRT / VTT 或逐行 TXT<input id="subs" type="file" accept=".srt,.vtt,.txt"></label><label>视频或音频（可选）<input id="file" type="file" accept="audio/*,video/*"></label>
-<p>选择有权使用的文件。媒体在浏览器中播放，重启后请重新选择。无媒体时可使用本机英文朗读。</p>
+<p>导入媒体后可选「逐句暂停」。用 <code>&lt;v Alex&gt;</code> 或「角色名：台词」标注说话人，就能选角色练习「我来演」。</p><p>请选择有权使用的文件。媒体只在本地播放，重启后需重新选择。无媒体时可使用本机英文朗读。</p>
 <button class="primary" id="add">添加到本次学习</button><p id="importError" role="alert"></p></dialog>
 <div id="notice" role="alert" hidden></div>
 </body></html>

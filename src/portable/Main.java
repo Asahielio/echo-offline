@@ -117,10 +117,11 @@ public final class Main extends Activity {
     String url=req.getUrl().toString();
     if(url.startsWith(ORIGIN)){
      String name=url.substring(ORIGIN.length());
-     if(name.matches("index[.]html|style[.]css|(worker|local|vosk|browser|ui|mic)[.]js|model[.]tar[.]gz|line[0-9][.]wav|LICENSE|NOTICE|GO-LICENSE")){
-      String type=name.endsWith(".js")?"application/javascript":name.endsWith(".html")?"text/html":name.endsWith(".css")?"text/css":name.endsWith(".wav")?"audio/wav":"application/octet-stream";
+     if(name.matches("index[.]html|style[.]css|(worker|local|browser|ui|mic)[.]js|tokens[.]json|ort[.]wasm[.]min[.]mjs|ort-wasm-simd-threaded[.](mjs|wasm)|(encoder_model|decoder_model_merged)_quantized[.]onnx|line[0-9][.]wav|LICENSE|NOTICE|GO-LICENSE")){
+      String type=name.endsWith(".wasm")?"application/wasm":name.endsWith(".json")?"application/json":(name.endsWith(".js")||name.endsWith(".mjs"))?"application/javascript":name.endsWith(".html")?"text/html":name.endsWith(".css")?"text/css":name.endsWith(".wav")?"audio/wav":"application/octet-stream";
       Map<String,String> h=new HashMap<>();
-      h.put("Content-Security-Policy",name.equals("worker.js")?"default-src 'none'; script-src 'wasm-unsafe-eval'; connect-src 'self'":"default-src 'self'; media-src blob: 'self'; object-src 'none'; base-uri 'none'; form-action 'none'");
+      h.put("X-Content-Type-Options","nosniff");
+      h.put("Content-Security-Policy",name.equals("worker.js")?"default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'":"default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; media-src blob: 'self'; object-src 'none'; base-uri 'none'; form-action 'none'");
       try{return new WebResourceResponse(type,null,200,"OK",h,getAssets().open(name));}catch(IOException ignored){}
      }
     }

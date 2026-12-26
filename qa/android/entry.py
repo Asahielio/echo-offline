@@ -110,7 +110,7 @@ if os.environ['TAG']!='v2.1.0-beta.1':
     time.sleep(3)
     locate('^播放结束 ',False,True)
     print('PASS signed app selected 0.8x speed and finished a second listen')
-if os.environ.get('API')=='36' and os.environ['TAG']=='v2.1.0-beta.2':
+if os.environ.get('API')=='36' and os.environ['TAG']=='v2.1.0-beta.3':
     locate('● 跟读',True,True)
     locate('permission_deny_button$',True)
     locate('未获麦克风授权',False,True)

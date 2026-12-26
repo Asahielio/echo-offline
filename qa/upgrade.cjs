@@ -43,7 +43,8 @@ async function main(){
    const p=await context.newPage();
    p.setDefaultTimeout(18000);
    await p.goto(site);await p.waitForSelector('#shelf button');
-   assert.equal(await p.locator('#importTake').count(),0);
+   assert.equal(await p.locator('#importTake').count(),1);
+   assert.equal(await p.locator('#stepMode').count(),0);
    await p.click('#start');await p.click('#config');await p.selectOption('#power','off');await p.click('#settings form button');
    await p.evaluate(fs.readFileSync('sample.js','utf8'));
    const fixture=JSON.parse(fs.readFileSync('voices/cases.json'))[0];
@@ -75,6 +76,7 @@ async function main(){
    console.log('PASS duplicate launch leaves the original service running');
    await p.goto(site);await p.waitForSelector('#shelf button');
    assert.equal(await p.locator('#importTake').count(),1);
+   assert.equal(await p.locator('#stepMode').count(),1);
    await p.click('#journal');await p.waitForSelector('#entries article');
    assert.deepEqual(await snapshot(),original);
    await p.locator('#entries article button').first().click();

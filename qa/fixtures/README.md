@@ -12,6 +12,6 @@ The application only receives the waveforms. The scorer reads the reference text
 
 ## Echo video test
 
-The six-second MP4 is an original timing fixture using the first two synthetic voices from Echo's examples. It contains no TV excerpts or LibriSpeech speech. The QA script pairs H.264 baseline video and AAC-LC sound with WebVTT voice tags. It checks a stop at 2.020 s, a prompt at 2.420 s before the second voice at 2.500 s, and slow playback to 5.320 s. Only test runners access this file.
+The six-second MP4 is an original timing fixture using the first two synthetic voices from Echo's examples. It contains no TV excerpts or LibriSpeech speech. The QA script pairs H.264 baseline video and AAC-LC sound with WebVTT voice tags. It checks a stop at 2.020 s, a silent seek to 2.500 s after stopping the preceding cue, and slow playback to 5.320 s. Only test runners access this file.
 
 The optional noise pass adds deterministic uniform noise at 15 dB SNR, calculated separately over all PCM samples in each clip. Its score is reported independently of the clean-speech regression check. The simulated noise is neither music nor a substitute for microphone or TV-dialogue testing.

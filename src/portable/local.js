@@ -26,39 +26,34 @@ async function recognizeTake(pcm,epoch){
    if(!model){
     peer?.postMessage('release');
     expiry=setTimeout(()=>reject(Error('模型加载超时，录音仍可回听。请稍后重试或切换省电模式。')),35000);
-    const current=model=new Vosk.Model(new URL('model.tar.gz',location.href).href,-1);
+    const current=model={worker:new Worker('/worker.js',{type:'module'}),sequence:0};
     ready=new Promise((ok,fail)=>{
-     const failWorker=msg=>{
+     const failWorker=()=>{
       if(model!==current)return;
-      const problem=Error(msg);
+      const device=location.hostname==='appassets.androidplatform.net'?'系统 WebView':'浏览器';
+      const problem=Error('本地识别未能启动。仍可回听和自评，请更新'+device+'并检查可用内存。');
       fail(problem);
       if(cancelLocal)cancelLocal(problem);else releaseLocal()
      };
-     current.on('load',m=>m.result?ok():failWorker('模型不可用，请检查本机存储空间'));
-     current.on('error',()=>failWorker(location.hostname==='appassets.androidplatform.net'
-      ?'本地识别未能启动。仍可回听和自评，请更新系统 WebView、检查存储空间后重试。'
-      :'本地识别未能启动。仍可回听和自评，请更新浏览器、检查存储空间后重试。'));
-     current.worker.onerror=()=>failWorker('识别进程已停止，请检查浏览器与可用内存')
+     current.worker.onerror=current.worker.onmessageerror=failWorker;
+     current.worker.onmessage=({data})=>{
+      if(model!==current)return;
+      if(data.type==='ready')ok();
+      else if(data.type==='error')failWorker();
+      else if(data.type==='result'&&data.id===current.sequence&&current.finish){
+       const finish=current.finish;current.finish=null;
+       finish({text:data.text,uncertain:data.uncertain})
+      }
+     }
     })
    }
    ready.then(()=>{
     if(cancelLocal!==reject)return;
     clearTimeout(expiry);
     expiry=setTimeout(()=>reject(Error('本句识别超时，仍可回听。建议分句练习或改为手动识别。')),25000);
-    const rec=new model.KaldiRecognizer(16000);
-    let done=false;
-    rec.on('error',()=>reject(Error('识别失败，请回听或重试')));
-    rec.on('result',m=>{
-     if(done||cancelLocal!==reject)return;
-     done=true;
-     rec.remove();
-     const result=m.result||{};
-     const uncertain=(result.result||[]).filter(w=>w.word&&Number.isFinite(w.conf)&&w.conf<.55).map(w=>w.word);
-     resolve({text:(result.text||'').trim(),uncertain:[...new Set(uncertain)].slice(0,3)})
-    });
-    rec.on('partialresult',()=>{if(!done&&cancelLocal===reject)rec.retrieveFinalResult()});
-    rec.setWords(true);
-    rec.acceptWaveformFloat(Float32Array.from(pcm,x=>x/32768),16000)
+    const copy=pcm.slice();
+    model.finish=resolve;
+    model.worker.postMessage({id:++model.sequence,pcm:copy},[copy.buffer])
    }).catch(reject)
   });
   if(cancelLocal!==owner)throw Error('已停止识别');

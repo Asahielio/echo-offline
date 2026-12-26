@@ -54,30 +54,6 @@ public final class Check extends Instrumentation {
         note("row "+key+" "+res);
         if(res.contains("\"error\""))throw new IOException(res);
     }
-    volatile boolean patched;
-    // One test-only override. The production APK and stored language model are never modified.
-    void compact(){
-        WebViewClient app=web.getWebViewClient();
-        web.setWebViewClient(new WebViewClient(){
-            public WebResourceResponse shouldInterceptRequest(WebView v,WebResourceRequest request){
-                WebResourceResponse r=app.shouldInterceptRequest(v,request);
-                if(!"/worker.js".equals(request.getUrl().getPath()))return r;
-                try(InputStream in=r.getData();ByteArrayOutputStream b=new ByteArrayOutputStream()){
-                    byte[] buf=new byte[65536];int n;while((n=in.read(buf))!=-1)b.write(buf,0,n);
-                    String js=b.toString("UTF-8");
-                    String marker="this.model = new this.Vosk.Model(modelPath);";
-                    if(!js.contains(marker))throw new IOException("Worker version mismatch");
-                    String config="const confPath=modelPath+'/conf/model.conf';"+
-                        "const original=this.Vosk.FS.readFile(confPath,{encoding:'utf8'});"+
-                        "if(!original.includes('--max-active=3000'))throw Error('Unexpected model');"+
-                        "this.Vosk.FS.writeFile(confPath,original.replace('--max-active=3000','--max-active=1350')"+
-                        ".replace('--beam=10.0','--beam=8.0').replace('--lattice-beam=2.0','--lattice-beam=1.8'));";
-                    r.setData(new ByteArrayInputStream(js.replace(marker,config+marker).getBytes("UTF-8")));
-                    patched=true;return r;
-                }catch(IOException e){throw new RuntimeException(e);}
-            }
-        });
-    }
     // Run only in the disposable test copy, never in an installed user's app.
     void checkRecovery(Activity activity)throws Exception{
         stage="renderer recovery";
@@ -193,7 +169,7 @@ public final class Check extends Instrumentation {
                 end.putString("stream","PASS\n");finish(Activity.RESULT_OK,end);return;
             }
             String profile=args.getString("profile","shipped");
-            if(profile.equals("compact"))runOnMainSync(()->compact());
+            if(!profile.equals("shipped")&&!profile.equals("snr15"))throw new IOException("Unknown test profile");
             runOnMainSync(()->{
                 int[] p=new int[2];web.getLocationOnScreen(p);
                 note("layout top="+p[1]+" height="+web.getHeight()+" window="+activity.getWindow().getDecorView().getHeight());
@@ -257,8 +233,7 @@ public final class Check extends Instrumentation {
                 js("$('journal').click()");waitJS("log.length>0 && log[0].audio",10);
                 note("history "+js("[log.length,log[0].audio,log[0].vocab==='qa check']"));
             }
-            if(profile.equals("compact")&&!patched)throw new IOException("Override not used");
-            note("profile "+profile+" override="+patched);
+            note("profile "+profile+" (packaged worker)");
             stage="release recognizer";
             if(!mode.equals("idle")&&!mode.equals("mic"))js("releaseLocal()");
             waitJS("!model && !cancelLocal",40);

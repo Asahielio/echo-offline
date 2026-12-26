@@ -1,0 +1,101 @@
+// The only input from the page is a mono 16 kHz take. Never prime the model with the lesson.
+import * as ort from './ort.wasm.min.mjs';
+ort.env.wasm.numThreads=1;
+ort.env.wasm.proxy=false;
+ort.env.wasm.wasmPaths=new URL('.',self.location.href).href;
+ort.env.logLevel='error';
+const T=ort.Tensor;
+let encoder,decoder,tokens;
+async function load(name){
+ const response=await fetch(name,{mode:'same-origin',credentials:'omit',cache:'no-store'});
+ if(!response.ok)throw Error('asset');
+ return response
+}
+async function session(name){
+ const bytes=new Uint8Array(await (await load(name)).arrayBuffer());
+ return ort.InferenceSession.create(bytes,{executionProviders:['wasm'],executionMode:'sequential',enableCpuMemArena:false,enableMemPattern:false})
+}
+async function init(){
+ tokens=await (await load('./tokens.json')).json();
+ encoder=await session('./encoder_model_quantized.onnx');
+ decoder=await session('./decoder_model_merged_quantized.onnx');
+ if(encoder.inputNames.length!==1||decoder.inputNames.length!==27||tokens.length!==32768)throw Error('shape');
+ self.postMessage({type:'ready'})
+}
+function decode(ids){
+ let text='',bytes=[];
+ function flush(){if(bytes.length){text+=new TextDecoder().decode(Uint8Array.from(bytes));bytes=[]}}
+ for(const id of ids){
+  const t=tokens[id];
+  if(/^<0x[0-9A-F]{2}>$/.test(t)){bytes.push(parseInt(t.slice(3,5),16));continue}
+  flush();text+=t.replace(/▁/g,' ')
+ }
+ flush();return text.trim()
+}
+// Reject flat audio (DC, test tones, steady hiss) before decoding. No pitch or identity is inferred.
+function variableLevel(pcm){
+ let lo=Infinity,hi=0;
+ for(let i=0;i+320<=pcm.length;i+=320){
+  let sq=0;
+  for(let j=i;j<i+320;j++)sq+=pcm[j]*pcm[j];
+  lo=Math.min(lo,sq);hi=Math.max(hi,sq)
+ }
+ return hi>=320*96*96&&hi>lo*1.9
+}
+function suspectLoop(ids){
+ const n=ids.length;
+ for(let len=1;len<=Math.min(8,Math.floor(n/4));len++){
+  if(len*4<8)continue;
+  let i=n-1;
+  while(i>=n-len*3&&ids[i]===ids[i-len])i--;
+  if(i<n-len*3)return true
+ }
+ return n>=8&&ids.slice(-8).every(v=>v===ids[n-1])
+}
+// Subword confidence is only a listening hint. Never mark pronunciation correct or incorrect from it.
+function listenAgain(ids,confidence){
+ const hints=[];let word='',weak=false;
+ const save=()=>{if(weak&&/^[a-z][a-z'’-]{1,26}$/i.test(word))hints.push(word)};
+ for(let i=0;i<ids.length;i++){
+  const t=tokens[ids[i]];
+  if(t.startsWith('▁')){save();word='';weak=false}
+  const letters=t.replace(/[▁.,!?":;]/g,'');
+  if(letters){word+=letters;if(confidence[i]<.36)weak=true}
+ }
+ save();return [...new Set(hints)].slice(0,3)
+}
+async function transcribe(pcm){
+ if(!(pcm instanceof Int16Array)||pcm.length<4000||pcm.length>240000)throw Error('samples');
+ if(!variableLevel(pcm))return {text:"",uncertain:[]};
+ const values=Float32Array.from(pcm,x=>x/32768);
+ const hidden=(await encoder.run({input_values:new T('float32',values,[1,values.length])})).last_hidden_state;
+ const args={encoder_hidden_states:hidden};
+ const keys=decoder.inputNames.filter(k=>k.startsWith('past_key_values.'));
+ for(const k of keys)args[k]=new T('float32',new Float32Array(0),[1,8,0,36]);
+ const ids=[],confidence=[];
+ const limit=Math.min(144,Math.ceil(pcm.length/16000*9)+12);
+ let prev=1;
+ for(let i=0;i<limit;i++){
+  args.input_ids=new T('int64',BigInt64Array.of(BigInt(prev)),[1,1]);
+  args.use_cache_branch=new T('bool',Uint8Array.of(i?1:0),[1]);
+  const out=await decoder.run(args);
+  const logits=out.logits.data;
+  let id=0;
+  for(let j=1;j<logits.length;j++)if(logits[j]>logits[id])id=j;
+  if(id===2)break;
+  if(!Number.isFinite(logits[id])||!tokens[id]||id<3||i+1===limit)return {text:'',uncertain:[]};
+  let s=0;
+  for(let j=0;j<logits.length;j++)if(logits[j]>logits[id]-16)s+=Math.exp(logits[j]-logits[id]);
+  ids.push(id);confidence.push(1/s);prev=id;
+  if(suspectLoop(ids))return {text:'',uncertain:[]};
+  for(const k of keys)if(!i||k.includes('.decoder.'))args[k]=out[k.replace('past_key_values.','present.')]
+ }
+ const text=decode(ids);
+ return {text,uncertain:listenAgain(ids,confidence)}
+}
+self.onmessage=async e=>{
+ const {id,pcm}=e.data;
+ try{self.postMessage({type:'result',id,...await transcribe(pcm)})}
+ catch{self.postMessage({type:'error',id})}
+};
+init().catch(()=>{self.postMessage({type:'error'})});

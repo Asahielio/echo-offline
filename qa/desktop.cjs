@@ -153,9 +153,9 @@ async function main(){
   const at=await p.evaluate(()=>video.currentTime);
   assert(at<1.82,'segment overrun '+at);await p.selectOption('#actor',{label:'Robin'});
   await p.selectOption('#mode',{index:2});await p.click('#listen');
-  await p.waitForFunction(()=>video.paused&&$('status').textContent==='轮到你了');
+  await p.waitForFunction(()=>video.paused&&!video.seeking&&$('status').textContent==='轮到你了 · 未录音');
   const stop=await p.evaluate(()=>video.currentTime);
-  assert(stop>=1.55&&stop<1.91,'role overrun '+stop);json('PASS segment and role cue',{at,stop});
+  assert(Math.abs(stop-1.7)<.045,'role overrun '+stop);json('PASS segment and role cue',{at,stop});
   for(const [width,height] of [[320,640],[360,760],[390,844],[412,915],[844,390],[768,1024],[1024,768],[1366,768]]){
    await p.setViewportSize({width,height});
    const overflow=await p.evaluate(()=>document.documentElement.scrollWidth-innerWidth);

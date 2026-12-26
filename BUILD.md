@@ -1,4 +1,4 @@
-# 构建 Echo Offline 2.1.0-beta.2
+# 构建 Echo Offline 2.1.0-beta.3
 
 ## 可信输入
 
@@ -7,15 +7,25 @@
 | 文件 | 获取方式 |
 | --- | --- |
 | go3.zip | [Go 1.27.5 darwin-arm64](https://proxy.golang.org/golang.org/toolchain/@v/v0.0.1-go1.27.5.darwin-arm64.zip) |
-| vosk.tgz | [vosk-browser 0.0.8](https://registry.npmjs.org/vosk-browser/-/vosk-browser-0.0.8.tgz) |
 | LICENSE | 仓库根目录的 Apache 2.0 许可 |
-| model.tar.gz | 先校验 [首版 Android 安装包](https://github.com/Asahielio/echo-offline/releases/tag/v2.1.0-beta.1)，再提取其中的 assets/model.tar.gz。模型为 Vosk small en-us 0.15，沿用原归档，摘要固定 |
+| 离线识别资源 | [SHA-256 清单](src/portable/runtime.sha256) 固定六个文件。可从已验证的本版 APK 提取，也可用下方的原始导出生成 |
 
-构建脚本 prepare.py 会校验原始识别线程与内嵌 WebAssembly 模块的摘要。static-bindings.js 使用固定函数连接 JavaScript 和模型，无需动态执行 JavaScript 字符串。升级 vosk-browser 时请先检查绑定的类型转换、参数数量、内存回收和线程策略，再重新跑完整识别测试。
+英语 [Moonshine Tiny](https://huggingface.co/onnx-community/moonshine-tiny-ONNX/tree/a6da1241cd305dcd64eab1edbd615f2bb9aabb95) 使用固定提交的 8 位量化编码器和合并解码器。音频为 16 kHz、有符号 16 位单声道。Worker 只接收 PCM 和请求号，不接收台词、单词提示或角色名。单线程 [ONNX Runtime Web 1.22.0](https://www.npmjs.com/package/onnxruntime-web/v/1.22.0) 只使用 WASM。模块、词表、模型和示例均从同一设备加载。图、运行时和词表的校验值会在打包时再次核对。许可见 NOTICE。
+
+### 从上游文件生成识别资源
+
+在仓库根目录操作。脚本只读本地文件。把 [npm 官方压缩包](https://registry.npmjs.org/onnxruntime-web/-/onnxruntime-web-1.22.0.tgz) 存为 ort.tgz，将上面固定提交的 tokenizer.json、onnx/encoder_model_quantized.onnx、onnx/decoder_model_merged_quantized.onnx 以原文件名平铺到同一个目录。脚本检查归档，按固定编号生成解码词表，校验最终文件。也可以用已验签的发布 APK。
+
+~~~bash
+work=$(mktemp -d)
+python3 -IB src/portable/assets.py --sources "$HOME/Downloads/echo-inputs" "$work"
+# 或者用已有 APK 代替上面一行
+# python3 -IB src/portable/assets.py --apk downloads/Echo-Android.apk "$work"
+~~~
 
 ### 复用当前已签名的 APK 构建桌面版
 
-从项目根目录运行下列命令。脚本下载表中的 Go 及 vosk-browser，核对摘要，核对仓库源码生成的全部站点资源和指定 APK 内的资源逐字节一致，再交叉编译和本地签名。使用全新的临时目录。
+从项目根目录运行下列命令。脚本下载表中的 Go 工具链并提取 APK 的识别资源，核对摘要，核对仓库源码生成的全部站点资源和指定 APK 内的资源逐字节一致，再交叉编译和本地签名。使用全新的临时目录。
 
 ```bash
 (cd downloads && shasum -a 256 -c SHA256SUMS)
@@ -27,17 +37,17 @@ bash portable/bundle-desktop.sh "$work" "$apk"
 
 ### 在本机重新构建安卓端
 
-需要已审查的 JDK 21、Android SDK Platform 35、Build Tools 35.0.0，以及设置好的 JAVA_HOME 和 ANDROID_SDK_ROOT。将自己的签名目录设为 ECHO_SIGNING_DIR。签名目录应位于仓库之外，包含别名为 echo 的 beta.p12 和仅自己可读的 beta.secret 密码文件。脚本不会自动创建、复制或上传密钥。自行签名的版本不能直接覆盖官方测试包，请使用独立模拟器或独立包名。
+完成上面生成识别资源的步骤，在同一终端下继续。将核对过的 go3.zip 放入工作目录。使用 JDK 21、Android SDK Platform 35 和 Build Tools 35.0.0，设置 JAVA_HOME、ANDROID_SDK_ROOT。ECHO_SIGNING_DIR 指向仓库外的私有目录，包含别名 echo 的 beta.p12 和对应的 beta.secret。请用自己的密钥。个人签名无法覆盖安装公开测试版。勿提交签名目录。
 
-把表中四个输入放入全新工作目录，在 src 下执行以下命令。
-
-```bash
+~~~bash
+cp LICENSE "$work/"
+cd src
 bash portable/bootstrap.sh "$work"
 python3 -IB portable/prepare.py "$work"
 bash portable/android.sh "$work"
-```
+~~~
 
-安卓产物为工作目录里的 Echo.apk。Beta 2 的正式测试包 versionCode 为 215，高于上一版的 210 和此前的候选包。如果要生成全平台文件，可在 bootstrap 后执行 `bash portable/package.sh "$work"`。产物和 SHA256SUMS 写入仓库根目录的 dist。仅分发本次生成并通过校验的包，不要分享整个工作目录。
+安卓产物为工作目录里的 Echo.apk。Beta 3 的正式测试包 versionCode 为 216。上一版为 215。如果要生成全平台文件，可在 bootstrap 后执行 `bash portable/package.sh "$work"`。产物和 SHA256SUMS 写入仓库根目录的 dist。仅分发本次生成并通过校验的包，不要分享整个工作目录。
 
 ## 发布与撤回
 

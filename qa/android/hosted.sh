@@ -8,11 +8,11 @@ ram=3072
 extra=()
 small=${ECHO_SMALL:-0}
 if [[ $SCENARIO == session ]];then
-  [[ $STAGE == public && $TAG == v2.1.0-beta.2 && $API == 35 ]]
+  [[ $STAGE == public && $TAG == v2.1.0-beta.3 && $API == 35 ]]
   ram=2560
 fi
 if [[ $small == 1 ]];then
-  [[ $STAGE == public && $TAG == v2.1.0-beta.2 && $API == 35 ]]
+  [[ $STAGE == public && $TAG == v2.1.0-beta.3 && $API == 35 ]]
   # API 34+ otherwise raises the nominal RAM size. Check MemTotal in the guest below.
   ram=2048
   extra=(-lowram)
@@ -38,16 +38,23 @@ jar="$ANDROID_HOME/platforms/android-35/android.jar"
 grep -q 'SHA-256 digest: 165a4e9b9cbfb5678df213fe1d94c50801aa1845b69889265904225d0957f925' cert
 "$bt/aapt2" dump permissions Echo-Android.apk | tee permissions
 if grep -q 'android.permission.INTERNET' permissions;then exit 1;fi
-if [[ "$TAG" == v2.1.0-beta.2 ]];then
+if [[ "$TAG" == v2.1.0-beta.3 ]];then
   test "$(grep -c 'uses-permission' permissions)" = 2
   grep -q 'android.permission.RECORD_AUDIO' permissions
   grep -q 'android.permission.MODIFY_AUDIO_SETTINGS' permissions
   "$bt/aapt2" dump badging Echo-Android.apk >badging
-  grep "versionCode='215' versionName='2.1.0-beta.2'" badging
-  echo 'ccaa4cd19f971ce5ab8aca9266b58b38b6ad1b96fdc713613ee0487768548399  -' > worker.sha
-  unzip -p Echo-Android.apk assets/worker.js | sha256sum -c worker.sha
-  echo '1c8b4b56d4971e7bc73c5847edcd938d171f3394bf8f9f2f713f6568341a0a93  -' > model.sha
-  unzip -p Echo-Android.apk assets/model.tar.gz | sha256sum -c model.sha
+  grep "versionCode='216' versionName='2.1.0-beta.3'" badging
+  get "$raw/$GITHUB_SHA/src/portable/runtime.sha256" runtime.sha256
+  for js in worker.js local.js;do
+    get "$raw/$GITHUB_SHA/src/portable/$js" "source-$js"
+    unzip -p Echo-Android.apk "assets/$js" | cmp - "source-$js"
+  done
+  test "$(wc -l <runtime.sha256)" = 6
+  while read -r expected name;do
+    [[ "$expected" =~ ^[0-9a-f]{64}$ && "$name" =~ ^[a-z0-9._-]+$ ]]
+    echo "$expected  -" > asset.sha
+    unzip -p Echo-Android.apk "assets/$name" | sha256sum -c asset.sha
+  done <runtime.sha256
 fi
 if [[ "$SCENARIO" == signed ]];then
   get "$raw/$GITHUB_SHA/qa/android/entry.py" entry.py
@@ -63,7 +70,7 @@ else
     get "$raw/$GITHUB_SHA/qa/session.js" voices/session.js
     get "$raw/$GITHUB_SHA/qa/duration.py" duration.py
   fi
-  if [[ $TAG == v2.1.0-beta.2 ]];then
+  if [[ $TAG == v2.1.0-beta.3 ]];then
     get "$raw/$GITHUB_SHA/qa/movie.js" voices/movie.js
     get "$raw/$GITHUB_SHA/qa/fixtures/echo-dialogue.mp4" voices/echo-dialogue.mp4
     echo '40f90230ab7678cc8aa6c4381b49250eaae5d3b4db61c55039578cb635948507  voices/echo-dialogue.mp4'|sha256sum -c -
@@ -123,7 +130,7 @@ export ANDROID_SERIAL=emulator-5554 ECHO_ADB="$ANDROID_HOME/platform-tools/adb"
 device(){ timeout -k 4 70 "$ECHO_ADB" -s "$ANDROID_SERIAL" "$@"; }
 connected(){ timeout -k 2 5 "$ECHO_ADB" -s "$ANDROID_SERIAL" get-state 2>/dev/null |grep -qx device; }
 test_update=false
-if [[ $API == 31 && "$TAG" == v2.1.0-beta.2 ]];then
+if [[ $API == 31 && "$TAG" == v2.1.0-beta.3 ]];then
   get "$raw/$GITHUB_SHA/qa/android/webview-test.sh" webview-test.sh
   source ./webview-test.sh
   check_kvm
@@ -220,9 +227,9 @@ if [[ "$SCENARIO" == signed ]];then
     device install --no-incremental ob-signed.apk
     export ECHO_STABLE_TREE=1
   fi
-  if [[ $API == 35 && "$TAG" == v2.1.0-beta.2 ]];then
-    get "https://github.com/$GITHUB_REPOSITORY/releases/download/v2.1.0-beta.1/Echo-Android.apk" previous.apk
-    echo "3293c527c601a23496aecf4bacb6feec7a81f40484e175f0c1428b29c8e0e865  previous.apk" | sha256sum -c -
+  if [[ $API == 35 && "$TAG" == v2.1.0-beta.3 ]];then
+    get "https://github.com/$GITHUB_REPOSITORY/releases/download/v2.1.0-beta.2/Echo-Android.apk" previous.apk
+    echo "f8f6d3f27672814d746e6bc2529e5063cc0eb45527c2f0160e8441fe116d9fd8  previous.apk" | sha256sum -c -
     device install --no-incremental previous.apk
     device shell am start -W -n "$pkg/.Main"
     ECHO_UPGRADE=before python3 -IB entry.py
@@ -314,9 +321,9 @@ fi
 if [[ $API == 35 ]];then
   measure shipped 48 mic
 else
-  if [[ $STAGE == public ]];then measure shipped 48 idle;else measure shipped 4 idle;fi
+  measure shipped 48 idle
 fi
-if [[ "$TAG" == v2.1.0-beta.2 ]];then
+if [[ "$TAG" == v2.1.0-beta.3 ]];then
   # Separate run so the intentional renderer shutdown cannot affect the timing samples.
   timeout 230 "$ECHO_ADB" -s "$ANDROID_SERIAL" shell am instrument -w -r -e mode recovery -e movie true app.echo.offline.qa/.Check | tee recovery.log
   grep -q 'QA recovery PASS' recovery.log
@@ -324,7 +331,7 @@ if [[ "$TAG" == v2.1.0-beta.2 ]];then
   grep -q 'QA movie PASS' recovery.log
   grep -q 'stream=PASS' recovery.log
 fi
-if [[ $small != 1 && $STAGE == public && $API == 35 && $TAG == v2.1.0-beta.2 ]];then
+if [[ $small != 1 && $STAGE == public && $API == 35 && $TAG == v2.1.0-beta.3 ]];then
   echo "Additional 15 dB speech test"
   measure snr15 48 snr15
 fi
