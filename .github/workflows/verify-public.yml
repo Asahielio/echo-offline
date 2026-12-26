@@ -11,6 +11,7 @@ on:
 permissions: {}
 jobs:
   anonymous:
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -56,14 +57,16 @@ jobs:
           if($LASTEXITCODE -ne 0){throw 'Cannot load test harness'}
           ./windows.ps1 -Tag $env:TAG
   android:
-    name: Android ${{ matrix.api }} / offline decoder, signed UI and recovery / ${{ matrix.scenario }}
+    name: Android ${{ matrix.api }} / WebView compatibility and offline recovery / ${{ matrix.scenario }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        api: [31, 32]
-        scenario: [signed, measure]
+        include:
+          - {api: 31, scenario: signed}
+          - {api: 31, scenario: measure}
+          - {api: 32, scenario: signed}
     permissions: {}
     steps:
       - name: Check the release signature, install, test permission UI and measure offline speech

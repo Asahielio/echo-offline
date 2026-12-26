@@ -117,7 +117,11 @@ if os.environ.get('API')=='36' and os.environ['TAG']=='v2.1.0-beta.2':
     assert 'android.permission.RECORD_AUDIO: granted=true' not in adb('shell','dumpsys','package',pkg)
     print('PASS declined Android permission, warning shown without microphone access')
 locate('● 跟读',True,True)
-locate('permission_allow_foreground_only_button|permission_allow_button',True)
+provider=os.environ.get('ECHO_WEBVIEW')
+if provider=='after':
+    assert 'android.permission.RECORD_AUDIO: granted=true' in adb('shell','dumpsys','package',pkg)
+else:
+    locate('permission_allow_foreground_only_button|permission_allow_button',True)
 status,_=locate('正在录音|未检测到足够声音|麦克风未能启动|麦克风不可用|没有检测到麦克风|已停止采集|录音中断|无法启动录音|当前环境不支持录音|未获麦克风授权')
 if os.environ['TAG']!='v2.1.0-beta.1':
     assert re.search('正在录音|未检测到足够声音',status),status
@@ -144,9 +148,17 @@ if os.environ['TAG']!='v2.1.0-beta.1':
             drawer=True
         time.sleep(1)
     locate(r'^echo-qa(?:[.]wav)? ',True)
-    transcript,_=locate('听到 · ',False,True)
-    assert 'notebook' in transcript.lower() or 'leave' in transcript.lower(),transcript
-    print('PASS Android UI, SAF WAV input, local ASR output')
+    if provider=='before':
+        locate('本地识别未能启动.*更新系统 WebView',False,True)
+        locate('导入录音 2[.]68 秒',False,True)
+        locate('回听录音',True,True)
+        time.sleep(3)
+        locate('保存这次录音',True,True)
+        print('WebView 91: offline ASR unavailable, tested replay and requested retention')
+    else:
+        transcript,_=locate('听到 · ',False,True)
+        assert 'notebook' in transcript.lower() or 'leave' in transcript.lower(),transcript
+        print('PASS Android UI, SAF WAV input, local ASR output')
     adb('shell','input','swipe',460,1450,460,520,420)
     locate('基本掌握',True,True)
     time.sleep(1.5)
@@ -159,9 +171,17 @@ if os.environ['TAG']!='v2.1.0-beta.1':
         locate('2 次练习',False)
         locate('1 次独立说出',False)
         print('PASS Android in-place upgrade retained previous exercise')
+    elif provider=='after':
+        locate('2 次练习',False)
+        locate('^回听 ',False,True)
+        print('PASS old practice record and saved audio still available after WebView update')
     else:
         locate('1 次练习',False)
-    locate('notebook|leave',False,True)
+    if provider=='before':
+        locate('^回听 ',True,True)
+        print('PASS WebView 91 kept saved recording and self-rating despite unavailable ASR')
+    else:
+        locate('notebook|leave',False,True)
     locate('重练此句',False,True)
     print('PASS Android launch and persisted practice history')
 print('Permission transition:',status)

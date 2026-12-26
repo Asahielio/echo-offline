@@ -88,6 +88,13 @@ printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-%s\n' "$avd" "$API" > "$
 "$ANDROID_HOME/emulator/emulator" -list-avds |grep -Fx echo_qa
 export ANDROID_SERIAL=emulator-5554 ECHO_ADB="$ANDROID_HOME/platform-tools/adb"
 device(){ "$ECHO_ADB" -s "$ANDROID_SERIAL" "$@"; }
+test_update=false
+if [[ $API == 31 && "$TAG" == v2.1.0-beta.2 ]];then
+  get "$raw/$GITHUB_SHA/qa/android/webview-test.sh" webview-test.sh
+  source ./webview-test.sh
+  prepare_provider
+  test_update=true
+fi
 "$ANDROID_HOME/emulator/emulator" -avd echo_qa -port 5554 -gpu swiftshader -no-snapshot -no-window -no-boot-anim -no-audio -cores 2 -memory 3072 >boot.log 2>&1 &
 emu=$!
 diagnose(){
@@ -138,7 +145,7 @@ if device shell ip route show table all |grep -E '^default .*dev (wlan|rmnet|eth
 fi
 echo "WebView scenario $SCENARIO"
 if [[ "$SCENARIO" == signed ]];then
-  if [[ "$API" == 31 || "$API" == 32 ]];then
+  if [[ "$API" == 31 ]];then
     # Older WebView versions may lose their nodes when accessibility toggles after every dump.
     # The observer instruments itself, with no app permissions, on this empty AVD only.
     get "$raw/$GITHUB_SHA/qa/android/Observe.java" Observe.java
@@ -171,8 +178,17 @@ if [[ "$SCENARIO" == signed ]];then
   fi
   device shell am start -W -n "$pkg/.Main"
   device shell dumpsys window | grep mCurrentFocus || true
+  if $test_update;then export ECHO_WEBVIEW=before;fi
   python3 -IB entry.py
   device shell am force-stop "$pkg"
+  if $test_update;then
+    update_provider
+    unset ECHO_STABLE_TREE
+    export ECHO_WEBVIEW=after
+    device shell am start -W -n "$pkg/.Main"
+    python3 -IB entry.py
+    device shell am force-stop "$pkg"
+  fi
   device shell dumpsys activity exit-info "$pkg" >exit.log
   if grep -E 'reason=(4|5|6|12) |reason=2 .*status=11' exit.log;then
     echo 'Unexpected app or renderer exit during signed test'
@@ -182,6 +198,7 @@ if [[ "$SCENARIO" == signed ]];then
   exit 0
 fi
 # Clean install on a dedicated AVD, no transition between unrelated test signatures.
+if $test_update;then update_provider;fi
 device install --no-incremental qa-Echo-Android.apk
 device install --no-incremental qa-aligned.apk
 device shell pm grant "$pkg" android.permission.RECORD_AUDIO
