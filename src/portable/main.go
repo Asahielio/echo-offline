@@ -22,7 +22,8 @@ func main() {
 	const url = "http://" + addr + "/"
 	listener, err := net.Listen("tcp4", addr)
 	if err != nil {
-		fmt.Println("Echo 已启动或端口被占用，请关闭原窗口后重试")
+		fmt.Println("Echo may already be running, or port 43627 is busy.")
+		fmt.Println("Return to the existing Echo tab, or close its window and restart Echo.")
 		time.Sleep(4 * time.Second)
 		return
 	}
@@ -51,6 +52,9 @@ func main() {
 		if strings.HasSuffix(r.URL.Path, ".js") {
 			w.Header().Set("Content-Type", "application/javascript")
 		}
+		if strings.HasSuffix(r.URL.Path, ".wav") {
+			w.Header().Set("Content-Type", "audio/wav")
+		}
 		if strings.HasSuffix(r.URL.Path, ".css") {
 			w.Header().Set("Content-Type", "text/css")
 		}
@@ -64,6 +68,8 @@ func main() {
 			}
 		}
 	}()
+	fmt.Println("Echo Offline 2.1.0-beta.2")
+	fmt.Println("Keep this window open. If a tab does not appear, open this address in Edge or Chrome:")
 	fmt.Println(url)
 	if len(os.Args) == 1 {
 		if runtime.GOOS == "windows" {

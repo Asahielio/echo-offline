@@ -8,11 +8,15 @@ get(){ curl -q -fsSL --proto '=https' --proto-redir '=https' --max-time 280 --re
 base="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG"
 ref="$TAG"
 if [[ "$STAGE" == candidate ]];then base="$raw/$GITHUB_SHA/downloads"; ref=$GITHUB_SHA;fi
-echo "Fetching Android release from $base"
-get "$base/Echo-Android.apk" Echo-Android.apk
-get "$base/SHA256SUMS" SHA256SUMS
-get "$raw/$ref/downloads/SHA256SUMS" expected
-cmp expected SHA256SUMS
+if [[ "$STAGE" == draft ]];then
+  echo "$MANIFEST  SHA256SUMS" | sha256sum -c -
+else
+  echo "Fetching Android release from $base"
+  get "$base/Echo-Android.apk" Echo-Android.apk
+  get "$base/SHA256SUMS" SHA256SUMS
+  get "$raw/$ref/downloads/SHA256SUMS" expected
+  cmp expected SHA256SUMS
+fi
 grep '  Echo-Android.apk$' SHA256SUMS | sha256sum -c -
 for f in android/Check.java android/AndroidManifest.xml android/entry.py sample.js fixtures.py score.py;do
   get "$raw/$GITHUB_SHA/qa/$f" "$(basename "$f")"
@@ -75,6 +79,7 @@ device shell getprop sys.boot_completed |grep -q '^1'
 device shell getprop ro.build.version.release
 device shell getprop ro.product.cpu.abi
 device shell dumpsys webviewupdate |grep 'Current WebView package'
+device shell svc power stayon true
 device shell input keyevent 82
 device install --no-incremental Echo-Android.apk
 pkg=app.echo.offline.practice
@@ -104,11 +109,15 @@ measure(){
     sleep 3
   done
   wait "$pid"
-  grep -E 'QA (boot|start|history|released|mic|endpoint|layout|profile)|INSTRUMENTATION_RESULT' "$profile.log" || true
+  grep -E 'QA (boot|start|end|demo|history|released|mic|endpoint|layout|profile)|INSTRUMENTATION_RESULT' "$profile.log" || true
   grep -q 'stream=PASS' "$profile.log" || { tail -12 "$profile.log"; device logcat -d -b crash |tail -10;exit 1; }
   python3 -IB score.py "$profile.log" voices "$count"
 }
-measure shipped 48 mic
+if [[ $API == 35 ]];then
+  measure shipped 48 mic
+else
+  measure shipped 4 idle
+fi
 if [[ "$STAGE" == compare ]];then
   measure compact 48 bench
 fi

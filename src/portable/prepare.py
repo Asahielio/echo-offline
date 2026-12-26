@@ -5,8 +5,12 @@ d=Path(sys.argv[1])
 site=d/'site'
 site.mkdir(exist_ok=True)
 allowed={'NOTICE','LICENSE','GO-LICENSE','model.tar.gz','index.html','style.css','mic.js','ui.js','browser.js','vosk.js','worker.js','local.js'}
+voices=['line%d.wav'%i for i in range(10)]
+allowed.update(voices)
 if site.is_symlink() or any(p.is_symlink() or not p.is_file() or p.name not in allowed for p in site.iterdir()):
  raise ValueError('Unexpected file in release assets')
+for name in voices:
+ shutil.copyfile(root/'portable'/'demo'/name,site/name)
 for name in ['vosk.js','model.tar.gz','LICENSE']:
  shutil.copyfile(d/name,site/name)
 for name in ['ui.js','style.css','mic.js','browser.js','portable/local.js','portable/main.go']:

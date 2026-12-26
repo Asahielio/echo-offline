@@ -37,7 +37,7 @@ function shelf(){
  for(const [key,s] of Object.entries(library)){
   const btn=node('button','');
   const dueCount=[...latest.values()].filter(e=>e.line.startsWith(key+':')&&due(e)).length;
-  btn.append(node('small',(key==='demo'?'示例 · 本机朗读':s.imported?'本次导入':'本地学习包')+'　'+dueCount+' 句待复习'),node('b',s.title));
+  btn.append(node('small',(key==='demo'?'示例 · 离线双人对话':s.imported?'本次导入':'本地学习包')+'　'+dueCount+' 句待复习'),node('b',s.title));
   btn.classList.toggle('on',key===chosen);btn.setAttribute('aria-pressed',key===chosen);
   btn.onclick=()=>{chosen=key;shelf();$('start').focus()};$('shelf').append(btn)
  }
@@ -60,6 +60,12 @@ function reset(){
  job++;quiet();abortCapture();if(busy)api('stop','').catch(()=>{});
  busy=dirty=false;take=null;$('result').hidden=true;$('record').disabled=false;
  set('record','● 跟读');set('status','');$('keep').checked=false;
+}
+function echoBack(){
+ const dialog=document.querySelector('dialog[open]');
+ if(dialog){dialog.close();return true}
+ if(!$('room').hidden||!$('history').hidden){goHome();return true}
+ return false
 }
 function screen(id){
  for(const name of ['home','room','history'])$(name).hidden=id!==name;
@@ -92,10 +98,10 @@ function render(){
  for(const k of ['vocab','meaning','correction','speaker'])$(k).value=latest.get(line(r))?.[k]||'';
  hidden=[1,2].includes($('mode').selectedIndex);reveal();
  set('progress',(all?'全部':'今日')+'　'+(idx+1)+' / '+queue.length);
- set('info',[r.role,r.b?fmt(r.a)+' – '+fmt(r.b):'本机朗读',r.flagged?'台词待核':'',latest.has(line(r))?'复习':'新句'].filter(Boolean).join(' · '));
+ set('info',[r.role,r.b?fmt(r.a)+' – '+fmt(r.b):chosen==='demo'&&r.en===demo[r.id]?.en?'内置示范':'本机朗读',r.flagged?'台词待核':'',latest.has(line(r))?'复习':'新句'].filter(Boolean).join(' · '));
  $('prev').disabled=!idx;set('next',idx===queue.length-1?'完成':'下一句');
  set('listen',roleMode()?'听前情':'▶ 听原声');
- set('status',roleMode()?'先听前情，轮到你时接话。':$('mode').selectedIndex===3?'建议佩戴耳机，同步练习只回听。':'点跟读开始录音，或直接自评。');
+ set('status',roleMode()?'先听前情，轮到你时接话。':$('mode').selectedIndex===3?'建议佩戴耳机，同步练习只回听。':$('power').value==='off'?'省电模式 · 默认只回听和自评。':$('power').value==='manual'?'录好后，点「本地识别」查看转写。':'点跟读开始录音，或直接自评。');
  list()
 }
 function reveal(){
@@ -145,7 +151,7 @@ $('start').onclick=async()=>{
    const saved=latest.get(line(r));
    return {...r,en:saved?.correction||r.en,role:saved?.speaker||r.role,flagged:r.flagged&&!saved?.correction}
   })};all=false;elapsed=0;phase=-1;lastTick=performance.now();
-  set('name',course.title);set('phase','准备练习');set('source',item.url?'点击听原声后加载媒体':item.imported?'本机语音 · 导入文本':'本机语音 · 原创练习');
+  set('name',course.title);set('phase','准备练习');set('source',item.url?'点击听原声后加载媒体':item.imported?'本机语音 · 导入文本':'Alex 和 Robin · 离线示范');
   $('cover').hidden=false;video.hidden=true;
   const roles=[...new Set(course.rows.map(r=>r.role).filter(n=>n&&!['未标注','原文','未知','多人'].includes(n)))];
   $('actor').replaceChildren(new Option('全部角色',''),...roles.map(n=>new Option(n,n)));
@@ -189,9 +195,28 @@ function play(r,before=false,hands=false,after=null){
   };
   video.play().then(tick).catch(()=>{if(token===mediaEpoch)set('status','无法播放，请检查本地文件和编码')})
  }else{
+  const spoken=before?previous:r;
+  if(chosen==='demo'&&spoken.en===demo[spoken.id]?.en){
+   const name='line'+spoken.id+'.wav';
+   set('status','正在播放示例…');
+   fetch(name).then(response=>{
+    if(!response.ok)throw Error('clip');
+    return response.blob()
+   }).then(blob=>{
+    if(token!==mediaEpoch)return;
+    const audio=activeAudio=new Audio(URL.createObjectURL(blob));
+    audio.playbackRate=Number($('speed').value);
+    audio.onended=()=>{
+     if(activeAudio!==audio)return;
+     URL.revokeObjectURL(audio.src);activeAudio=null;done()
+    };
+    return audio.play()
+   }).catch(()=>{if(token===mediaEpoch){quiet();set('status','无法播放示例，请重新打开 Echo 或检查输出设备。')}});
+   return
+  }
   const voice=window.speechSynthesis?.getVoices().find(v=>v.localService&&/^en[-_]/i.test(v.lang));
   if(!voice)return set('status','没有可用的本机英文语音，可直接跟读或导入带字幕的媒体。');
-  const u=new SpeechSynthesisUtterance((before?previous:r).en);
+  const u=new SpeechSynthesisUtterance(spoken.en);
   u.voice=voice;u.rate=Number($('speed').value);u.onend=done;
   u.onerror=()=>{if(token===mediaEpoch)set('status','本机朗读不可用')};speechSynthesis.speak(u)
  }
@@ -233,66 +258,159 @@ $('add').onclick=async()=>{
   shelf();$('importer').close()
  }catch(e){set('importError',e.message)}
 };
-let capture=null,requesting=false;
+let capture=null,requesting=false,opening=null;
+function closeInput(c){
+ if(!c)return;
+ clearTimeout(c.timeout);
+ c.stream?.getTracks().forEach(t=>t.stop());
+ if(c.ctx&&c.ctx.state!=='closed')c.ctx.close().catch(()=>{})
+}
 function abortCapture(){
  requesting=false;
+ closeInput(opening);opening=null;
  const c=capture;capture=null;
- if(c){clearTimeout(c.timeout);c.work.port.onmessage=null;c.src.disconnect();c.work.disconnect();c.stream.getTracks().forEach(t=>t.stop());c.ctx.close().catch(()=>{})}
+ if(c){clearTimeout(c.timeout);c.work.port.onmessage=null;c.src.disconnect();c.work.disconnect();closeInput(c)}
  $('meter').hidden=true
 }
 async function record(){
  if(capture)return stopRecording();
- if(requesting||busy||saving||(take&&!askLeave()))return;
+ if(requesting){reset();set('status','已取消，麦克风未启用。');return}
+ if(busy||saving||(take&&!askLeave()))return;
  reset();const token=job;
- requesting=true;set('status','等待麦克风权限…');
+ requesting=true;set('record','取消等待');set('status','等待麦克风权限…');
+ const setup=opening={};
+ setup.timeout=setTimeout(()=>{
+  if(opening===setup){reset();set('status','麦克风响应超时。请确认授权和输入设备，或导入 WAV 录音。')}
+ },30000);
  let stream,ctx;
  try{
-  stream=await navigator.mediaDevices.getUserMedia({audio:{channelCount:1,echoCancellation:true,noiseSuppression:true}});
-  if(token!==job||document.hidden){stream.getTracks().forEach(t=>t.stop());return}
-  ctx=new AudioContext();await ctx.resume();await ctx.audioWorklet.addModule('./mic.js');
-  if(token!==job||document.hidden){stream.getTracks().forEach(t=>t.stop());ctx.close();return}
+  if(!navigator.mediaDevices?.getUserMedia||!window.AudioWorkletNode)throw Error('unsupported');
+  stream=setup.stream=await navigator.mediaDevices.getUserMedia({audio:{channelCount:1,echoCancellation:true,noiseSuppression:true}});
+  if(token!==job||document.hidden){closeInput(setup);if(token===job)reset();return}
+  ctx=setup.ctx=new AudioContext();await ctx.resume();await ctx.audioWorklet.addModule('./mic.js');
+  if(token!==job||document.hidden){closeInput(setup);if(token===job)reset();return}
   const src=ctx.createMediaStreamSource(stream),work=new AudioWorkletNode(ctx,'capture');
   src.connect(work);work.connect(ctx.destination);
   const shadow=$('mode').selectedIndex===3;
   const c=capture={ctx,src,work,stream,shadow,chunks:[],samples:0,voice:0,begin:-1,end:0,clipped:0};
+  clearTimeout(setup.timeout);opening=null;
   requesting=false;dirty=true;set('record','■ 停止');set('status','正在录音 · 再点一次停止');$('meter').hidden=false;
   if(shadow)play(current());
   stream.getAudioTracks()[0].onended=()=>{if(capture===c){reset();set('status','麦克风已断开，请重新录制')}};
   c.timeout=setTimeout(()=>{if(capture===c)stopRecording()},15000);
   work.port.onmessage=({data})=>{
    if(capture!==c)return;
-   c.chunks.push(data);c.samples+=data.length;
-   let energy=0;for(const x of data){energy+=x*x;if(Math.abs(x)>.99)c.clipped++}
-   const rms=Math.sqrt(energy/data.length),t=c.samples/ctx.sampleRate;
+   c.chunks.push(data);
+   const rms=measureVoice(c,data,ctx.sampleRate),t=c.samples/ctx.sampleRate;
    $('meter').value=Math.min(1,rms*10);
-   if(rms>Number($('sensitivity').value)){c.voice+=data.length;if(c.begin<0)c.begin=t;c.end=t}
    if(t>=15||t>=5&&c.begin<0||$('autoStop').checked&&c.voice/ctx.sampleRate>.2&&t-c.end>Number($('pauseTime').value))stopRecording()
   }
  }catch(e){
-  stream?.getTracks().forEach(t=>t.stop());ctx?.close();
-  if(token===job){requesting=false;set('status','麦克风不可用，请检查浏览器授权与输入设备。仍可听读和自评。')}
+  closeInput(setup);
+  if(token===job){
+   if(capture?.stream===stream)abortCapture();
+   opening=null;requesting=false;set('record','● 跟读');
+   const byName={
+    NotAllowedError:'未获麦克风授权。请在系统或浏览器中允许录音。',
+    NotFoundError:'没有检测到麦克风，请检查输入设备。',
+    NotReadableError:'麦克风未能启动。请检查设备是否被占用或已停用。',
+    AbortError:'录音设备中断，请重新连接。'
+   };
+   set('status',(byName[e.name]||(e.message==='unsupported'?'当前环境不支持录音，请更新浏览器或系统 WebView。':'无法启动录音，请检查权限和输入设备。'))+'也可导入 WAV 录音。')
+  }
  }
 }
 $('record').onclick=record;
+// Accept bounded, uncompressed WAV only. Never send user files to a decoder service.
+function readWav(buf){
+ const v=new DataView(buf),u16=i=>v.getUint16(i,true),u32=i=>v.getUint32(i,true);
+ const tag=i=>String.fromCharCode(...new Uint8Array(buf,i,4));
+ const invalid=()=>{throw Error('请选择 15 秒内的 16 位 PCM WAV 录音，支持单声道或双声道。')};
+ if(buf.byteLength<44||tag(0)!=='RIFF'||tag(8)!=='WAVE'||u32(4)+8!==buf.byteLength)invalid();
+ let channels,rate,offset,size;
+ for(let i=12,n=0;i+8<=buf.byteLength&&n<80;n++){
+  const name=tag(i),length=u32(i+4);i+=8;
+  if(i+length>buf.byteLength)invalid();
+  if(name==='fmt '){
+   if(rate||length<16||u16(i)!==1||u16(i+14)!==16)invalid();
+   channels=u16(i+2);rate=u32(i+4);
+   if(channels<1||channels>2||rate<8000||rate>96000||u16(i+12)!==2*channels||u32(i+8)!==rate*2*channels)invalid()
+  }
+  if(name==='data'){offset=i;size=length;break}
+  i+=length+(length%2)
+ }
+ if(!rate||!offset||!size||size%(2*channels))invalid();
+ const count=size/(2*channels);
+ if(count>rate*15||count<rate*.25)invalid();
+ const raw=new Float32Array(count);
+ for(let i=0,j=offset;i<count;i++,j+=2*channels){
+  raw[i]=channels===1?v.getInt16(j,true)/32768:(v.getInt16(j,true)+v.getInt16(j+2,true))/65536
+ }
+ return {raw,rate}
+}
+$('importTake').onclick=()=>{
+ if(requesting||busy||capture||saving)return notify('请先结束录音或分析');
+ quiet();$('wav').value='';$('wav').click()
+};
+$('wav').onchange=async()=>{
+ const file=$('wav').files[0],token=job;
+ if(!file||requesting||busy||capture||saving||$('room').hidden)return;
+ try{
+  if(file.size>6000000)throw Error('文件过大，请选择 15 秒内的 16 位 PCM WAV 录音。');
+  const {raw,rate}=readWav(await file.arrayBuffer());
+  if(token!==job||requesting||busy||capture||saving||$('room').hidden||document.hidden)return;
+  const size=Math.round(rate*.02);
+  const c={samples:0,voice:0,clipped:0,begin:-1,end:0,shadow:false};
+  for(let i=0;i<raw.length;i+=size)measureVoice(c,raw.subarray(i,i+size),rate);
+  if(!enoughSpeech(c,rate))throw Error('未听到清晰人声，请检查文件或调高灵敏度。');
+  if(take&&!askLeave())return;
+  reset();dirty=true;showTake(c,rate,raw,true)
+ }catch(e){notify(e.message)}
+ finally{$('wav').value=''}
+};
+function measureVoice(c,data,rate){
+ let energy=0;
+ for(const x of data){energy+=x*x;if(Math.abs(x)>.99)c.clipped++}
+ const rms=Math.sqrt(energy/data.length);
+ if(rms>Number($('sensitivity').value)){
+  c.voice+=data.length;
+  if(c.begin<0)c.begin=c.samples/rate;
+  c.end=(c.samples+data.length)/rate
+ }
+ c.samples+=data.length;
+ return rms
+}
+function enoughSpeech(c,rate){return c.voice/rate>=.15&&c.end-c.begin>=.25}
+function resample(raw,rate,a,end){
+ const pcm=new Int16Array(Math.min(240000,Math.floor((end-a)*16000/rate)));
+ // Integrate each target interval, including fractional boundaries at 44.1 kHz.
+ const step=rate/16000;
+ for(let i=0;i<pcm.length;i++){
+  const lo=a+i*step,hi=Math.min(end,a+(i+1)*step);
+  let value=0;
+  for(let j=Math.floor(lo);j<hi;j++)value+=raw[j]*(Math.min(hi,j+1)-Math.max(lo,j));
+  pcm[i]=Math.round(Math.max(-1,Math.min(1,value/step))*32767)
+ }
+ return pcm
+}
+
 function stopRecording(){
  const c=capture;if(!c)return;
  quiet();abortCapture();set('record','● 跟读');
- if(c.voice/c.ctx.sampleRate<.15||c.end-c.begin<.25){
+ if(!enoughSpeech(c,c.ctx.sampleRate)){
   dirty=false;set('status','未检测到足够声音，请靠近麦克风重试');return
  }
  const rate=c.ctx.sampleRate,raw=new Float32Array(c.samples);
  let offset=0;for(const chunk of c.chunks){raw.set(chunk,offset);offset+=chunk.length}
- const a=Math.max(0,Math.floor((c.begin-.25)*rate)),end=Math.min(raw.length,Math.floor((c.end+.25)*rate));
- const pcm=new Int16Array(Math.min(240000,Math.floor((end-a)*16000/rate)));
- for(let i=0;i<pcm.length;i++){
-  const first=a+Math.floor(i*rate/16000),last=a+Math.floor((i+1)*rate/16000);
-  let value=0;for(let j=first;j<last;j++)value+=raw[j];
-  pcm[i]=Math.round(Math.max(-1,Math.min(1,value/(last-first)))*32767)
- }
+ showTake(c,rate,raw,false)
+}
+function showTake(c,rate,raw,imported){
+ const a=Math.max(0,Math.floor((c.begin-.3)*rate)),end=Math.min(raw.length,Math.ceil((c.end+.3)*rate));
+ const pcm=resample(raw,rate,a,end);
  take={pcm,heard:'',note:'',model:'',flag:false,duration:c.end-c.begin,eligible:!c.shadow&&c.clipped/c.samples<.01&&pcm.length>=4000};
  $('pair').hidden=false;$('result').hidden=false;$('review').disabled=!take.eligible||!catalog.asr;
  $('mistake').disabled=true;set('heard','');set('advice','');
- set('report','跟读 '+(c.end-c.begin).toFixed(2)+' 秒'+(current().b?'　原片段 '+(current().b-current().a).toFixed(2)+' 秒':''));
+ set('report',(imported?'导入录音 ':'跟读 ')+(c.end-c.begin).toFixed(2)+' 秒'+(current().b?'　原片段 '+(current().b-current().a).toFixed(2)+' 秒':''));
  hidden=false;reveal();list();set('listen','▶ 听原声');
  set('status',!take.eligible?'同步或录音质量不足，仅供回听':'录音完成，可回听后自评');
  if(take.eligible&&$('power').value==='auto'&&catalog.asr)analyze('ASR');
@@ -327,7 +445,8 @@ async function analyze(mode){
  if(!take||busy||saving||!take.eligible)return;
  const id=++job,t=take;busy=true;quiet();
  $('record').disabled=true;$('review').disabled=true;
- set('status','本地分析中 · 首次加载可能需要几秒钟');set('discard','停止分析');
+ set('status',typeof model!=='undefined'&&model?'正在本地识别…':'正在加载本地模型，首次可能较慢…');set('discard','停止分析');
+ const waiting=setTimeout(()=>{if(id===job&&busy)set('status','仍在本地分析，可点「停止分析」保留录音并稍后重试。')},6000);
  try{
   const res=await api('listen/'+mode,t.pcm);
   if(id!==job)return;
@@ -336,11 +455,13 @@ async function analyze(mode){
   const differs=t.heard&&words(t.heard).join(' ')!==words(res.text).join(' ');
   t.heard=res.text;t.model=mode;t.flag=false;
   t.note=differs?'两次结果不同，请手动核对':current().flagged?'原台词待核，仅供对照':compare(current().en,t.heard);
+  if(res.uncertain?.length)t.note='建议先回听「'+res.uncertain.join('、')+'」，模型对这些词把握较低。'+(t.note.startsWith('识别内容一致')?'':t.note);
   set('heard','听到 · '+t.heard);set('advice',t.note);set('status',(res.lite?'Vosk':mode==='ASR'?'Qwen':'Whisper')+' · '+res.seconds+' 秒 · 仅供参考');
   set('model',res.lite?'Vosk · 空闲 30 秒释放':'本次模型耗时 '+res.seconds+' 秒 · MLX 峰值 '+(res.peak/1073741824).toFixed(2)+' GiB · 进程采样峰值 '+(res.rss/1073741824).toFixed(2)+' GiB · 空闲约 60 秒释放');
   $('mistake').disabled=false
  }catch(e){if(id===job)set('status',e.message)}
  finally{
+  clearTimeout(waiting);
   if(id===job){busy=false;$('record').disabled=false;$('review').disabled=!!t.heard&&!catalog.turbo;
    set('review',t.heard?(catalog.turbo?'深度复核':'已识别'):'本地识别');set('discard','放弃本次')}
  }
@@ -386,7 +507,11 @@ $('release').onclick=async()=>{
  if(busy)$('discard').click();
  await api('stop','');set('released','已请求停止本机模型')
 };
-$('power').onchange=()=>{if($('power').value==='off')$('release').click()};
+$('power').onchange=()=>{
+ const value=$('power').value;
+ if(value==='off')$('release').click();
+ if(catalog?.lite)try{localStorage.setItem('echo.power',value)}catch{}
+};
 $('journal').onclick=async()=>{
  if(saving||!askLeave())return;
  reset();screen('history');await refresh();renderHistory()
@@ -464,6 +589,10 @@ async function boot(){
   }
  }
  if(catalog.lite){
+  try{
+   const value=localStorage.getItem('echo.power');
+   if(['auto','manual','off'].includes(value))$('power').value=value
+  }catch{}
   set('date','离线版 · 本机存储');
   set('model','Vosk 英语 · 离线识别，首次加载需数秒。记录保存在当前设备，清理应用或浏览器数据会删除记录。');
   $('review').textContent='离线识别'
@@ -473,6 +602,6 @@ async function boot(){
   $('release').hidden=true;
  }
  if(!catalog.asr){$('review').hidden=$('mistake').hidden=true;$('power').value='off';$('power').disabled=true}
- await refresh();shelf()
+ await refresh();shelf();$('start').disabled=false;$('starting').hidden=true
 }
-boot().catch(()=>notify(web?'请使用 HTTPS 并开启浏览器本地存储':'无法连接本机服务，请重新打开 Echo'));
+boot().catch(()=>set('starting',web?'未能打开练习记录。请检查设备空间和本机存储权限，然后重新打开。':'无法连接本机服务，请重新打开 Echo'));

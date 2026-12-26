@@ -1,7 +1,11 @@
-Echo Offline 2.1 beta
+Echo Offline 2.1.0-beta.2
 Vosk small US English 0.15, Copyright 2020 Alpha Cephei Inc. Apache 2.0.
 https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip
 Repacked as model.tar.gz. No changes to the model.
 vosk-browser 0.0.8, Apache 2.0, https://github.com/ccoreilly/vosk-browser
 The bundled worker is extracted to worker.js and loaded from the application origin.
 See LICENSE. Desktop runtime includes Go, see GO-LICENSE.
+
+The ten original example lines are spoken by two synthetic voices generated
+with OpenAI Sound, then edited for timing and level. These packaged WAVs
+play locally, without a speech service. No LibriSpeech test clips are bundled.

@@ -28,3 +28,11 @@ button,select{touch-action:manipulation}
 summary{cursor:pointer;font-weight:600}
 #notes label{display:block;margin:10px 0}
 #notes input{display:block;width:100%;background:white;border:1px solid var(--edge);padding:10px;border-radius:10px}
+
+#recordFile{display:flex;align-items:center;gap:4px 12px;flex-wrap:wrap;margin:6px 0 14px}
+#importTake{color:#215d4d;font-size:15px;background:var(--soft);border-color:transparent}
+button:disabled{cursor:default}
+#status{min-height:1.6em}
+@media(max-width:440px){#recordFile small{font-size:12px}#recordFile{gap:4px 8px}}
+#serviceWarning,#starting{padding:12px 16px;border-radius:12px;background:#fff1e3;color:#70432c;margin-top:14px}
+#starting{background:var(--soft);color:var(--ink)}

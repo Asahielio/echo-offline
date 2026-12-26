@@ -1,5 +1,5 @@
 # Run only on a clean GitHub-hosted Windows VM. No access token, user profile or private media needed.
-param([Parameter(Mandatory=$true)][string]$Tag,[switch]$Candidate)
+param([Parameter(Mandatory=$true)][string]$Tag,[switch]$Candidate,[switch]$Draft)
 $ErrorActionPreference='Stop'
 if($Tag -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+(-[a-z]+\.[0-9]+)?$'){ throw "Bad tag" }
 $repo=$env:GITHUB_REPOSITORY
@@ -14,11 +14,16 @@ $arch=if($os -eq 'Arm64'){'ARM64'}elseif($os -eq 'X64'){'x64'}else{throw "Unsupp
 $exe="Echo-Windows-$arch.exe"
 $version=if($Candidate){$commit}else{$Tag}
 $base=if($Candidate){"$raw/$commit/downloads"}else{"https://github.com/$repo/releases/download/$Tag"}
-Write-Host "Testing $exe on $os from $base"
-Receive-File "$base/$exe" $exe
-Receive-File "$base/SHA256SUMS" "SHA256SUMS"
-Receive-File "$raw/$version/downloads/SHA256SUMS" "expected.txt"
-if((Get-FileHash expected.txt).Hash -ne (Get-FileHash SHA256SUMS).Hash){throw 'Manifest mismatch'}
+if($Draft) {
+    Write-Host "Testing $exe on $os from GitHub release draft $Tag"
+    if((Get-FileHash SHA256SUMS).Hash -ne $env:MANIFEST){throw "Draft manifest mismatch"}
+} else {
+    Write-Host "Testing $exe on $os from $base"
+    Receive-File "$base/$exe" $exe
+    Receive-File "$base/SHA256SUMS" "SHA256SUMS"
+    Receive-File "$raw/$version/downloads/SHA256SUMS" "expected.txt"
+    if((Get-FileHash expected.txt).Hash -ne (Get-FileHash SHA256SUMS).Hash){throw 'Manifest mismatch'}
+}
 $sha=(Get-FileHash $exe).Hash.ToLowerInvariant()
 if((Get-Content SHA256SUMS) -cnotcontains "$sha  $exe"){throw "Wrong executable hash"}
 Write-Host "SHA256 OK $sha"
@@ -42,3 +47,20 @@ if(Test-Path qa-output.log){
     if($LASTEXITCODE -ne 0){throw 'Recognition benchmark failed'}
 }
 if($flow -ne 0){throw 'Desktop workflow failed'}
+if($Tag -ne 'v2.1.0-beta.1') {
+    $env:ECHO_CASES='4'
+    if($arch -eq 'ARM64') {
+        $exe='Echo-Windows-x64.exe'
+        if(-not $Draft){Receive-File "$base/$exe" $exe}
+        $other=(Get-FileHash $exe).Hash.ToLowerInvariant()
+        if((Get-Content SHA256SUMS) -cnotcontains "$other  $exe"){throw "x64 installer hash mismatch"}
+        Write-Host "Additional x64 emulation on Windows 11 ARM"
+    } else {
+        $env:ECHO_BROWSER='chrome'
+        Write-Host "Additional x64 Chrome test"
+    }
+    node desktop.cjs $exe
+    if($LASTEXITCODE -ne 0){throw 'Secondary compatibility check failed'}
+    python -IB score.py qa-output.log voices 4
+    if($LASTEXITCODE -ne 0){throw 'Secondary speech check failed'}
+}

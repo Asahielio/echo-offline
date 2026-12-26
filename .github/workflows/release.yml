@@ -2,39 +2,146 @@ name: Package offline release
 on:
   push:
     branches: [main]
-    paths: [releases/v2.1.0-beta.1.md]
+    paths: [releases/v2.1.0-beta.2.md]
   workflow_dispatch:
     inputs:
       version:
-        description: Version tag matching release notes
+        description: Build a private draft matching the signed Android version on main
         required: true
-        default: v2.1.0-beta.1
-permissions:
-  contents: write
+        default: v2.1.0-beta.2
+permissions: {}
+concurrency:
+  group: echo-offline-release
+  cancel-in-progress: false
+env:
+  TAG: ${{ inputs.version || 'v2.1.0-beta.2' }}
+  GH_REPO: ${{ github.repository }}
 jobs:
-  package:
+  prepare:
     if: github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    env:
-      TAG: ${{ inputs.version || 'v2.1.0-beta.1' }}
-      GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
+    runs-on: macos-15
+    timeout-minutes: 25
+    permissions:
+      contents: write
+    outputs:
+      manifest: ${{ steps.build.outputs.manifest }}
+      source: ${{ github.sha }}
     steps:
-      - name: Verify packages and prepare a draft
-        shell: bash
+      - name: Check pinned build inputs and compare all Android and desktop assets
+        id: build
+        env:
+          GOMAXPROCS: 2
         run: |
           set -euo pipefail
-          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[a-z]+\.[0-9]+)?$ ]]
-          gh api "repos/$GH_REPO/tarball/$GITHUB_SHA" > "$RUNNER_TEMP/source.tar.gz"
-          tar -xzf "$RUNNER_TEMP/source.tar.gz" --strip-components=1
+          [[ "$TAG" == v2.1.0-beta.2 ]]
+          git clone --depth=1 --branch main "https://github.com/$GH_REPO.git" code
+          cd code
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test -s "releases/$TAG.md"
-          (cd downloads && sha256sum -c SHA256SUMS)
-          gh release create "$TAG" --draft --prerelease --target "$GITHUB_SHA" --title "Echo Offline $TAG" --notes-file "releases/$TAG.md" downloads/Echo-Android.apk downloads/Echo-Mac-Universal.zip downloads/Echo-Windows-ARM64.exe downloads/Echo-Windows-x64.exe downloads/SHA256SUMS INSTALL.md NOTICE LICENSE GO-LICENSE
-          mkdir verified
-          gh release download "$TAG" --dir verified
-          (cd verified && sha256sum -c ../downloads/SHA256SUMS)
-          for f in INSTALL.md NOTICE LICENSE GO-LICENSE; do cmp "$f" "verified/$f"; done
-          if [[ "$GITHUB_EVENT_NAME" == push && "$TAG" == v2.1.0-beta.1 ]]; then
-            gh release edit "$TAG" --draft=false --prerelease
+          grep -Fq "versionName=\"${TAG#v}\"" src/portable/AndroidManifest.xml
+          (cd downloads && shasum -a 256 -c SHA256SUMS)
+          (cd src && bash portable/bundle-desktop.sh "$RUNNER_TEMP/echo" "$GITHUB_WORKSPACE/code/downloads/Echo-Android.apk")
+          echo "manifest=$(shasum -a 256 dist/SHA256SUMS | awk '{print $1}')" >> "$GITHUB_OUTPUT"
+      - name: Run the universal app on Apple silicon in an isolated Chrome profile
+        run: |
+          set -euo pipefail
+          cd code
+          bash qa/mac.sh "$RUNNER_TEMP/echo/Echo.app/Contents/MacOS/Echo"
+      - name: Stage a prerelease draft only
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd code
+          assets=(dist/Echo-Android.apk dist/Echo-Mac-Universal.zip dist/Echo-Windows-ARM64.exe dist/Echo-Windows-x64.exe dist/SHA256SUMS INSTALL.md NOTICE LICENSE GO-LICENSE)
+          if gh release view "$TAG" --json isDraft,name > "$RUNNER_TEMP/current.json" 2>/dev/null; then
+            # Allow a failed candidate to be repaired, never replace a published release.
+            jq -e --arg title "Echo Offline $TAG" '.isDraft==true and .name==$title' "$RUNNER_TEMP/current.json" >/dev/null
+            gh release upload "$TAG" "${assets[@]}" --clobber
+            gh release edit "$TAG" --target "$GITHUB_SHA" --notes-file "releases/$TAG.md"
+          else
+            gh release create "$TAG" --draft --prerelease --target "$GITHUB_SHA" --title "Echo Offline $TAG" --notes-file "releases/$TAG.md" "${assets[@]}"
           fi
+  windows:
+    needs: prepare
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [windows-2025, windows-11-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    steps:
+      - name: Download from draft with read-only access
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download $env:TAG --pattern "Echo-Windows-*.exe" --pattern SHA256SUMS
+          if($LASTEXITCODE -ne 0){throw 'Download failed'}
+      - name: Launch the actual executable, exercise Edge and score speech
+        shell: pwsh
+        env:
+          MANIFEST: ${{ needs.prepare.outputs.manifest }}
+        run: |
+          curl.exe -q -fsSL --proto '=https' --retry 3 "https://raw.githubusercontent.com/$env:GITHUB_REPOSITORY/$env:GITHUB_SHA/qa/windows.ps1" -o windows.ps1
+          if($LASTEXITCODE -ne 0){throw 'Cannot load test harness'}
+          ./windows.ps1 -Tag $env:TAG -Draft
+  android:
+    needs: prepare
+    permissions:
+      contents: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [34, 35, 36]
+    steps:
+      - name: Download the original signed APK from the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download "$TAG" --pattern Echo-Android.apk --pattern SHA256SUMS
+      - name: Exercise signed install, permissions and WebView recognition
+        env:
+          STAGE: draft
+          MANIFEST: ${{ needs.prepare.outputs.manifest }}
+          API: ${{ matrix.api }}
+        run: |
+          set -euo pipefail
+          curl -q -fsSL --proto '=https' --retry 3 "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/qa/android/hosted.sh" -o hosted.sh
+          bash hosted.sh
+  publish:
+    needs: [prepare, windows, android]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    permissions:
+      contents: write
+    steps:
+      - name: Recheck every file, fast-forward backup binaries and publish the tested prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MANIFEST: ${{ needs.prepare.outputs.manifest }}
+        run: |
+          set -euo pipefail
+          [[ "$TAG" == v2.1.0-beta.2 ]]
+          git clone --depth 1 --branch main "https://github.com/$GH_REPO.git" code
+          cd code
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(gh release view "$TAG" --json isDraft --jq .isDraft)" = true
+          gh release download "$TAG" --dir verified
+          (cd verified && echo "$MANIFEST  SHA256SUMS" | sha256sum -c - && sha256sum -c SHA256SUMS)
+          for f in INSTALL.md NOTICE LICENSE GO-LICENSE;do cmp "$f" "verified/$f";done
+          cmp downloads/Echo-Android.apk verified/Echo-Android.apk
+          for f in Echo-Mac-Universal.zip Echo-Windows-ARM64.exe Echo-Windows-x64.exe SHA256SUMS; do
+            cp "verified/$f" "downloads/$f"
+            git add "downloads/$f"
+          done
+          (cd downloads && sha256sum -c SHA256SUMS)
+          if ! git diff --cached --quiet;then
+            git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m "Mirror the tested $TAG desktop packages and checksums"
+            git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push origin HEAD:refs/heads/main
+          fi
+          gh release edit "$TAG" --target "$(git rev-parse HEAD)" --draft=false --prerelease

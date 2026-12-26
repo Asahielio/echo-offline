@@ -4,9 +4,11 @@
 <meta name="session" content="__SESSION__"><title>Echo · 英语跟读</title>
 <link rel="stylesheet" href="/style.css"><script src="/ui.js" defer></script></head>
 <body>
-<header><div class="bar"><button id="brand" aria-label="回到首页"><svg viewBox="0 0 32 32" width="30" height="30" aria-hidden="true"><path d="M4 13v6m6-11v16m6-21v26m6-20v14m6-10v6" stroke="currentColor" stroke-width="4" stroke-linecap="round"/></svg>Echo</button><small>2.1 BETA</small>
+<header><div class="bar"><button id="brand" aria-label="回到首页"><svg viewBox="0 0 32 32" width="30" height="30" aria-hidden="true"><path d="M4 13v6m6-11v16m6-21v26m6-20v14m6-10v6" stroke="currentColor" stroke-width="4" stroke-linecap="round"/></svg>Echo</button><small>2.1 BETA 2</small>
 <nav><button id="today">今日练习</button><button id="journal">记录</button><button id="config">设置</button></nav></div></header>
 <main>
+<p id="serviceWarning" role="alert" hidden>本机服务已断开。请先保存当前练习，再重新打开 Echo 程序。</p>
+<p id="starting" role="status">正在打开本地练习。若长时间停在这里，请更新浏览器或系统 WebView，并允许本机存储。</p>
 <section id="home">
 <div class="heading"><div><div class="eyebrow" id="date"></div><h1>今天，开口说英语。</h1></div><button id="importBtn">＋ 导入素材</button></div>
 <div id="hero">
@@ -14,7 +16,7 @@
 <circle cx="197" cy="176" r="143" fill="url(#sky)"/><path d="M0 207Q75 187 158 224T400 185V340H0Z" fill="#192d29"/><path d="M30 237Q117 186 197 229T370 223L321 313H82Z" fill="#ff9469"/><path fill="url(#rays)" d="M0 210H400V337H0Z"/></svg>
 <div class="heroText"><div class="eyebrow">今日课程　 /　 DAILY PRACTICE</div><h2 id="chosen">日常英语 · 第一次见面</h2>
 <div id="minutes"><button>10</button><button class="on">25</button><button>45</button> 分钟</div>
-<p id="outline"></p><button class="primary" id="start">▶　开始练习</button></div></div>
+<p id="outline"></p><button class="primary" id="start" disabled>▶　开始练习</button></div></div>
 <div class="stats"><div><b id="count">0</b> 今日练习</div><div><b id="spoken">0</b> 开口秒数</div><div><b id="due">0</b> 到期复习</div></div>
 <div class="heading"><h2>我的素材</h2><small>仅在本机使用</small></div><div id="shelf"></div>
 </section>
@@ -33,6 +35,9 @@
 <div class="rail"><button id="prev">上一句</button><button id="listen">▶ 听原声</button><button id="record" class="primary">● 跟读</button><button id="next">下一句</button></div>
 <progress id="meter" max="1" value="0" aria-label="麦克风电平" hidden></progress>
 <p id="status" role="status"></p>
+<div id="recordFile"><button id="importTake" type="button">导入跟读录音</button>
+<small>16 位 PCM WAV · 最长 15 秒</small>
+<input id="wav" type="file" accept=".wav,audio/wav,audio/x-wav" hidden></div>
 <div id="result" hidden><div class="eyebrow">我的录音</div><p id="report"></p><p id="heard"></p><p id="advice"></p>
 <div class="rail"><button id="mine">回听录音</button><button id="review">深度复核</button><button id="mistake">识别有误</button><button id="discard">放弃本次</button></div>
 <label><input id="keep" type="checkbox"> 保存这次录音，每句保留最近三份</label></div>
