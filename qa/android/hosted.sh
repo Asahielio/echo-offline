@@ -68,9 +68,14 @@ else
   unset QA_STORE_PASS
 fi
 image="system-images;android-$API;google_apis;x86_64"
-[[ -c /dev/kvm ]] || { echo "KVM missing"; exit 1; }
-# Only the current hosted runner user needs access, only during this ephemeral job.
-if [[ ! -w /dev/kvm ]];then sudo setfacl -m "u:$(id -un):rw" /dev/kvm;fi
+# On some hosted VMs /dev/kvm is recreated after the last emulator leaves.
+# Recheck only this runner user's ACL for each launch. Never grant global access.
+check_kvm(){
+  [[ $GITHUB_ACTIONS == true && "$RUNNER_ENVIRONMENT" == github-hosted && -c /dev/kvm ]] || { echo "Hosted KVM missing";exit 1; }
+  if [[ ! -w /dev/kvm || ! -r /dev/kvm ]];then sudo -n setfacl -m "u:$(id -un):rw" /dev/kvm;fi
+  [[ -w /dev/kvm && -r /dev/kvm ]] || { echo "KVM inaccessible";exit 1; }
+  echo "KVM ready for current runner"
+}
 tools="$ANDROID_HOME/cmdline-tools/latest/bin"
 if [[ ! -x "$tools/sdkmanager" ]];then
   tools=$(dirname "$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f|sort -V|tail -1)")
@@ -87,29 +92,43 @@ test -s "$avd/config.ini"
 printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-%s\n' "$avd" "$API" > "$ANDROID_AVD_HOME/echo_qa.ini"
 "$ANDROID_HOME/emulator/emulator" -list-avds |grep -Fx echo_qa
 export ANDROID_SERIAL=emulator-5554 ECHO_ADB="$ANDROID_HOME/platform-tools/adb"
-device(){ "$ECHO_ADB" -s "$ANDROID_SERIAL" "$@"; }
+device(){ timeout -k 4 70 "$ECHO_ADB" -s "$ANDROID_SERIAL" "$@"; }
+connected(){ timeout -k 2 5 "$ECHO_ADB" -s "$ANDROID_SERIAL" get-state 2>/dev/null |grep -qx device; }
 test_update=false
 if [[ $API == 31 && "$TAG" == v2.1.0-beta.2 ]];then
   get "$raw/$GITHUB_SHA/qa/android/webview-test.sh" webview-test.sh
   source ./webview-test.sh
+  check_kvm
   prepare_provider
   test_update=true
+  sleep 4
 fi
+check_kvm
+"$ANDROID_HOME/emulator/emulator" -accel-check
 "$ANDROID_HOME/emulator/emulator" -avd echo_qa -port 5554 -gpu swiftshader -no-snapshot -no-window -no-boot-anim -no-audio -cores 2 -memory 3072 >boot.log 2>&1 &
 emu=$!
 diagnose(){
   # This only runs on a disposable clean AVD. Do not include the audio signal or a full device log.
-  tail -8 boot.log
+  tail -12 boot.log
+  if ! connected;then echo 'No running test AVD to diagnose';return 0;fi
   device logcat -d -v brief |grep -E 'chromium|crashpad|AwContents|lowmemorykiller|Fatal signal' |tail -38 || true
   device shell dumpsys window | grep 'mCurrentFocus' || true
   device logcat -d -v brief |grep -Ei 'FATAL EXCEPTION|WebView.*(crashed|gone)|render process.*crash|MediaCodec.*(fail|error)|Fatal signal|ANR in |lowmemorykiller|audioflinger.*failed|AwContents.*destroyed' |tail -22 || true
   device shell dumpsys activity exit-info app.echo.offline.practice | grep -E 'process=|reason=|status=|timestamp=|description=' | head -25 || true
   device logcat -d -b crash | grep -E 'Fatal signal|FATAL EXCEPTION|Abort message|Cmdline:|signal [0-9]|#0[0-3] pc|Process: ' | tail -28 || true
 }
-trap 'if [[ $? -ne 0 ]];then diagnose; fi; device emu kill || true' EXIT
+cleanup(){
+  local status=$?
+  trap - EXIT
+  set +e
+  if [[ $status -ne 0 ]];then diagnose;fi
+  if kill -0 "$emu" 2>/dev/null;then timeout -k 2 12 "$ECHO_ADB" -s "$ANDROID_SERIAL" emu kill;fi
+  exit "$status"
+}
+trap cleanup EXIT
 for i in $(seq 1 120);do
   if ! kill -0 "$emu" 2>/dev/null;then tail -15 boot.log;exit 1;fi
-  if device shell getprop sys.boot_completed 2>/dev/null|grep -q '^1';then break;fi
+  if connected && device shell getprop sys.boot_completed 2>/dev/null|grep -q '^1';then break;fi
   sleep 2
 done
 device shell getprop sys.boot_completed |grep -q '^1'

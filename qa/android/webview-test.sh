@@ -29,13 +29,13 @@ prepare_provider(){
   printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-32\n' "$donor" > "$ANDROID_AVD_HOME/echo_source.ini"
   "$ANDROID_HOME/emulator/emulator" -avd echo_source -port 5556 -gpu swiftshader -no-snapshot -no-window -no-boot-anim -no-audio -cores 2 -memory 2048 >source-boot.log 2>&1 &
   source_pid=$!
-  trap '"$ECHO_ADB" -s emulator-5556 emu kill || true' EXIT
+  trap 'timeout -k 2 12 "$ECHO_ADB" -s emulator-5556 emu kill || true' EXIT
   for i in $(seq 1 120);do
     kill -0 "$source_pid" || { tail -10 source-boot.log;return 1; }
-    if "$ECHO_ADB" -s emulator-5556 shell getprop sys.boot_completed 2>/dev/null|grep -q '^1';then break;fi
+    if timeout -k 1 4 "$ECHO_ADB" -s emulator-5556 shell getprop sys.boot_completed 2>/dev/null|grep -q '^1';then break;fi
     sleep 2
   done
-  "$ECHO_ADB" -s emulator-5556 shell getprop sys.boot_completed |grep -q '^1'
+  timeout -k 1 5 "$ECHO_ADB" -s emulator-5556 shell getprop sys.boot_completed |grep -q '^1'
   "$ECHO_ADB" -s emulator-5556 shell getprop ro.build.version.sdk |grep -x 32
   snapshot_provider emulator-5556 "$sourceVersion" updated
   "$ECHO_ADB" -s emulator-5556 emu kill
