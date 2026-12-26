@@ -137,22 +137,27 @@ measure(){
   echo "WebView test $profile, $mode ($count)"
   device shell am instrument -w -r -e scenario "$SCENARIO" -e mode "$mode" -e profile "$profile" -e count "$count" app.echo.offline.qa/.Check >"$profile.log" &
   local pid=$!
+  if [[ "$SCENARIO" != unmeasured ]];then
+  # Android 14 WebView: do not dispatch a Binder memory dump callback inside the renderer.
+  device shell dumpsys meminfo -h |grep -F -- "--local" || true
   echo "t pid renderer appPssKiB webPssKiB availableKiB appCPU webCPU" >"$profile.mem"
   while kill -0 "$pid" 2>/dev/null;do
     device shell 'pid=$(pidof app.echo.offline.practice); r=$(dumpsys activity services app.echo.offline.practice|sed -n "s/^ *app=ProcessRecord{[^ ]* \([0-9]*\):.*webview:sandboxed.*/\1/p" |head -1)
     if [ -n "$pid" ] && [ -n "$r" ]; then
        t=$(cut -d" " -f1 /proc/uptime)
-       a=$(dumpsys meminfo "$pid"|awk "/TOTAL PSS:/{print \$3}")
-       b=$(dumpsys meminfo "$r"|awk "/TOTAL PSS:/{print \$3}")
+       a=$(dumpsys meminfo --local "$pid"|awk "/TOTAL PSS:/{print \$3}")
+       b=$(dumpsys meminfo --local "$r"|awk "/TOTAL PSS:/{print \$3}")
        avail=$(awk "/MemAvailable:/{print \$2}" /proc/meminfo)
        t1=$(ps -p "$pid" -o TIME|tail -1);t2=$(ps -p "$r" -o TIME|tail -1)
        echo "$t $pid $r $a $b $avail $t1 $t2"
     fi' >>"$profile.mem"
     sleep 3
   done
+  fi
   wait "$pid"
   grep -E 'QA (boot|start|end|demo|history|released|mic|endpoint|layout|profile)|INSTRUMENTATION_RESULT' "$profile.log" || true
   grep -q 'stream=PASS' "$profile.log" || { tail -12 "$profile.log";exit 1; }
+  if [[ -f "$profile.mem" ]];then head -4 "$profile.mem";fi
   python3 -IB score.py "$profile.log" voices "$count"
 }
 if [[ $API == 35 ]];then

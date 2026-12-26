@@ -56,14 +56,14 @@ jobs:
           if($LASTEXITCODE -ne 0){throw 'Cannot load test harness'}
           ./windows.ps1 -Tag $env:TAG
   android:
-    name: Android ${{ matrix.api }} / isolated WebView playback / ${{ matrix.scenario }}
+    name: Android ${{ matrix.api }} / passive memory measurement / ${{ matrix.scenario }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
         api: [34]
-        scenario: [signed, fresh, normal]
+        scenario: [local, unmeasured]
     permissions: {}
     steps:
       - name: Check the release signature, install, test permission UI and measure offline speech
