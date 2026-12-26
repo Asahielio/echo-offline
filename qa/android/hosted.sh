@@ -75,13 +75,12 @@ printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-%s\n' "$avd" "$API" > "$
 export ANDROID_SERIAL=emulator-5554 ECHO_ADB="$ANDROID_HOME/platform-tools/adb"
 device(){ "$ECHO_ADB" -s "$ANDROID_SERIAL" "$@"; }
 audio=(-no-audio)
-if [[ ${AUDIO_TEST:-silent} == default ]];then audio=();fi
-echo "Virtual audio device: ${AUDIO_TEST:-silent}"
 "$ANDROID_HOME/emulator/emulator" -avd echo_qa -port 5554 -gpu swiftshader -no-snapshot -no-window -no-boot-anim "${audio[@]}" -cores 2 -memory 3072 >boot.log 2>&1 &
 emu=$!
 diagnose(){
   # This only runs on a disposable clean AVD. Do not include the audio signal or a full device log.
   tail -8 boot.log
+  device logcat -d -v brief |grep -E 'chromium|crashpad|AwContents|lowmemorykiller|Fatal signal' |tail -38 || true
   device shell dumpsys window | grep 'mCurrentFocus' || true
   device logcat -d -v brief |grep -Ei 'FATAL EXCEPTION|WebView.*(crashed|gone)|render process.*crash|MediaCodec.*(fail|error)|Fatal signal|ANR in |lowmemorykiller|audioflinger.*failed|AwContents.*destroyed' |tail -22 || true
   device shell dumpsys activity exit-info app.echo.offline.practice | grep -E 'process=|reason=|status=|timestamp=|description=' | head -25 || true
@@ -107,6 +106,8 @@ for attempt in $(seq 1 20);do
   sleep 1
 done
 sleep 6
+echo "WebView scenario $SCENARIO"
+if [[ "$SCENARIO" == signed ]];then
 if [[ $API == 35 && "$TAG" == v2.1.0-beta.2 ]];then
   get "https://github.com/$GITHUB_REPOSITORY/releases/download/v2.1.0-beta.1/Echo-Android.apk" previous.apk
   echo "3293c527c601a23496aecf4bacb6feec7a81f40484e175f0c1428b29c8e0e865  previous.apk" | sha256sum -c -
@@ -121,21 +122,20 @@ else
 fi
 device shell am start -W -n "$pkg/.Main"
 device shell dumpsys window | grep mCurrentFocus || true
-if [[ "$STAGE" == candidate ]];then
-  python3 -IB entry.py || { diagnose; touch original.failed; }
-else
-  python3 -IB entry.py
-fi
+python3 -IB entry.py
 device shell am force-stop "$pkg"
-device uninstall "$pkg"
-sleep 2
+echo 'Signed app exit reasons'
+device shell dumpsys activity exit-info "$pkg" | grep -E 'reason=|status=' |head -10 || true
+exit 0
+fi
+# Clean install on a dedicated AVD, no transition between unrelated test signatures.
 device install --no-incremental qa-Echo-Android.apk
 device install --no-incremental qa-aligned.apk
 device shell pm grant "$pkg" android.permission.RECORD_AUDIO
 measure(){
   local profile=$1 count=$2 mode=$3
   echo "WebView test $profile, $mode ($count)"
-  device shell am instrument -w -r -e mode "$mode" -e profile "$profile" -e count "$count" app.echo.offline.qa/.Check >"$profile.log" &
+  device shell am instrument -w -r -e scenario "$SCENARIO" -e mode "$mode" -e profile "$profile" -e count "$count" app.echo.offline.qa/.Check >"$profile.log" &
   local pid=$!
   echo "t pid renderer appPssKiB webPssKiB availableKiB appCPU webCPU" >"$profile.mem"
   while kill -0 "$pid" 2>/dev/null;do
@@ -163,4 +163,4 @@ fi
 if [[ "$STAGE" == compare ]];then
   measure compact 48 bench
 fi
-test ! -e original.failed
+

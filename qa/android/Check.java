@@ -106,16 +106,22 @@ public final class Check extends Instrumentation {
             }
             stage="load test helpers";
             js(new String(read("sample.js"),"UTF-8"));
+            String scenario=args.getString("scenario","fresh");
+            note("layout isolated "+scenario);
+            SystemClock.sleep(3500);
+            check("!!document.getElementById('start')");
             stage="enter lesson";
             js("$('start').click()");waitJS("!$('room').hidden",6);
             if("true".equals(js("!!document.getElementById('importTake')"))){
                 stage="play bundled example";
                 check("document.documentElement.scrollWidth<=innerWidth+1");
-                js("$('speed').value='.8';$('listen').click()");
-                waitJS("!!activeAudio&&activeAudio.currentTime>0&&activeAudio.playbackRate===.8",8);
+                String speed=scenario.equals("normal")?"1":".8";
+                note("demo start speed="+speed);
+                js("$('speed').value='"+speed+"';$('listen').click()");
+                waitJS("!!activeAudio&&activeAudio.currentTime>0&&activeAudio.playbackRate==="+speed,8);
                 waitJS("!activeAudio&&$('status').textContent==='播放结束'",10);
                 js("$('speed').value='1'");
-                note("demo offline playback 0.8x PASS");
+                note("demo offline playback "+speed+"x PASS");
             }
             String mode=args.getString("mode","short");
             int count=Integer.parseInt(args.getString("count","3"));

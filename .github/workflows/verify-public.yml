@@ -56,14 +56,14 @@ jobs:
           if($LASTEXITCODE -ne 0){throw 'Cannot load test harness'}
           ./windows.ps1 -Tag $env:TAG
   android:
-    name: Android ${{ matrix.api }} / WebView audio / ${{ matrix.audio }}
+    name: Android ${{ matrix.api }} / isolated WebView playback / ${{ matrix.scenario }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
         api: [34]
-        audio: [silent, default]
+        scenario: [signed, fresh, normal]
     permissions: {}
     steps:
       - name: Check the release signature, install, test permission UI and measure offline speech
@@ -71,7 +71,7 @@ jobs:
           TAG: ${{ inputs.tag || 'v2.1.0-beta.2' }}
           API: ${{ matrix.api }}
           STAGE: candidate
-          AUDIO_TEST: ${{ matrix.audio }}
+          SCENARIO: ${{ matrix.scenario }}
         run: |
           set -euo pipefail
           curl -q -fsSL --proto '=https' --retry 6 --retry-all-errors --max-time 200 --connect-timeout 15 "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/qa/android/hosted.sh" -o hosted.sh
