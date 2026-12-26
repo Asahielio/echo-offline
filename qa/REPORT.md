@@ -1,5 +1,9 @@
 # Echo Offline 兼容性与本地识别验收
 
+## 2.1.0-beta.2 发布前验证
+
+[215 候选包验证](https://github.com/Asahielio/echo-offline/actions/runs/51891830784)中，两种 Windows 架构及 Android 15 的 48 段朗读均有输出，共 592 个参考词、58 次词级编辑，词错误率 9.80%。这次验收同时发现 Android 12 的旧版 WebView 91 无法启动识别，阻止了当轮发布。[Android 12 同机对照](https://github.com/Asahielio/echo-offline/actions/runs/51897368778/job/160455189243)中，WebView 91 下仍能自评、保存和回听。只更新系统 WebView 及其配套库后，原签名包在 WebView 120 下完成转写，旧记录和回听入口保留。公开下载复测结果以主分支的[验收报告](https://github.com/Asahielio/echo-offline/blob/main/qa/REPORT.md)为准。
+
 ## 2.1.0-beta.1 基线
 
 2026-12-26 从 GitHub Release 匿名下载，校验 SHA-256 后运行。[Windows 原始运行记录](https://github.com/Asahielio/echo-offline/actions/runs/51874573011)包含两种架构和四个安装包的匿名下载检查。

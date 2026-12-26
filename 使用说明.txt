@@ -4,7 +4,7 @@ Echo 英语跟读 2.1.0-beta.2 · 离线测试版
 Mac 请在非 iCloud 同步的本机目录解压 Echo-Mac-Universal.zip，打开 Echo.app。建议使用 macOS 13 或更新系统及新版 Chrome。
 Windows 常见的 Intel 和 AMD 电脑选择 Echo-Windows-x64.exe，ARM 电脑选择 Echo-Windows-ARM64.exe。请保留控制台窗口。
 桌面软件会打开本机浏览器，仅监听 127.0.0.1:43627。不会对局域网提供服务。保留浏览器标签页。关闭页面后服务通常约三分钟退出，后台休眠也可能令服务退出。可再次启动。若端口被占用，请先确认原来的 Echo 已退出。浏览器本身的联网与同步设置独立于本应用。
-Android 使用 Echo-Android.apk，需要 Android 9 或更新系统和支持 AudioWorklet 的新版系统 WebView。没有申请联网权限。安装时声明音频设置权限以支持 WebView 录音通道，发起录音时另行申请麦克风权限。麦克风不可用时可导入 15 秒内、16 位 PCM 格式的 WAV 录音。
+Android 使用 Echo-Android.apk，需要 Android 9 或更新系统和支持 AudioWorklet 的新版系统 WebView。没有申请联网权限。Android 12 的旧版 WebView 91 可回听和自评，但无法转写。请先勾选保存录音并自评，再通过设备的官方渠道更新系统 WebView。安装时声明音频设置权限以支持 WebView 录音通道，发起录音时另行申请麦克风权限。麦克风不可用时可导入 15 秒内、16 位 PCM 格式的 WAV 录音。
 
 Mac 使用本地临时签名，Windows 未做发行签名，Android 使用测试签名。系统可能阻止安装，请遵守设备安全提示，不要关闭系统保护。
 
