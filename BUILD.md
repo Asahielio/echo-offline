@@ -35,7 +35,7 @@ python3 -IB portable/prepare.py "$work"
 bash portable/android.sh "$work"
 ```
 
-安卓产物为工作目录里的 Echo.apk。如果要生成全平台文件，可在 bootstrap 后执行 `bash portable/package.sh "$work"`。产物和 SHA256SUMS 写入仓库根目录的 dist。仅分发本次生成并通过校验的包，不要分享整个工作目录。
+安卓产物为工作目录里的 Echo.apk。Beta 2 的正式测试包 versionCode 为 212，高于上一版的 210 和早期候选包的 211。如果要生成全平台文件，可在 bootstrap 后执行 `bash portable/package.sh "$work"`。产物和 SHA256SUMS 写入仓库根目录的 dist。仅分发本次生成并通过校验的包，不要分享整个工作目录。
 
 ## 发布与撤回
 

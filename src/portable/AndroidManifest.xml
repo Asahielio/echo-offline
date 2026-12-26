@@ -1,6 +1,8 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="app.echo.offline.practice" android:versionCode="211" android:versionName="2.1.0-beta.2">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="app.echo.offline.practice" android:versionCode="212" android:versionName="2.1.0-beta.2">
  <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="35"/>
  <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+ <!-- WebView requires audio routing even after the user approves RECORD_AUDIO. -->
+ <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>
  <uses-feature android:name="android.hardware.microphone" android:required="false"/>
  <application android:icon="@drawable/icon" android:label="Echo 跟读" android:allowBackup="false" android:usesCleartextTraffic="false" android:theme="@android:style/Theme.Material.Light.NoActionBar">
   <activity android:name=".Main" android:exported="true" android:configChanges="orientation|screenSize|keyboardHidden|smallestScreenSize" android:windowSoftInputMode="adjustResize">

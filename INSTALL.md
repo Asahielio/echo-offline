@@ -16,7 +16,9 @@
 
 ### Android
 
-需要 Android 9 及以上和支持 AudioWorklet 的新版系统 WebView。在手机上下载 **Echo-Android.apk**，从下载目录打开，按系统安装器提示操作。若设备策略禁止安装，请停止。首次点「跟读」时允许使用麦克风。权限仅用于麦克风跟读。也可以不授权，使用「导入跟读录音」。
+需要 Android 9 及以上和支持 AudioWorklet 的新版系统 WebView。在手机上下载 **Echo-Android.apk**，从下载目录打开，按系统安装器提示操作。若设备策略禁止安装，请停止。首次点「跟读」时，按提示选择是否允许使用麦克风。不授权也能使用「导入跟读录音」。
+
+新版额外声明[修改音频设置](https://developer.android.com/reference/android/Manifest.permission#MODIFY_AUDIO_SETTINGS)权限，让系统 WebView 能为录音选择音频通道。它由系统在安装时授予，无法替代麦克风授权。应用没有联网权限，不申请读取整个存储空间。
 
 ## 2 · 完成第一句
 
