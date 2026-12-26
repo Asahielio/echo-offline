@@ -4,7 +4,7 @@ set -euo pipefail
 [[ $GITHUB_ACTIONS == true && $RUNNER_OS == Linux && "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[a-z]+\.[0-9]+)?$ ]]
 [[ $API =~ ^(34|35|36)$ ]]
 raw="https://raw.githubusercontent.com/$GITHUB_REPOSITORY"
-get(){ curl -q -fsSL --proto '=https' --proto-redir '=https' --max-time 280 --retry 2 "$1" -o "$2"; }
+get(){ curl -q -fsSL --proto '=https' --proto-redir '=https' --max-time 280 --retry 5 --retry-all-errors --connect-timeout 15 "$1" -o "$2"; }
 base="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG"
 ref="$TAG"
 if [[ "$STAGE" == candidate ]];then base="$raw/$GITHUB_SHA/downloads"; ref=$GITHUB_SHA;fi

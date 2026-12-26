@@ -12,14 +12,14 @@ on:
 permissions: {}
 concurrency:
   group: echo-offline-release
-  cancel-in-progress: false
+  cancel-in-progress: true
 env:
   TAG: ${{ inputs.version || 'v2.1.0-beta.2' }}
   GH_REPO: ${{ github.repository }}
 jobs:
   prepare:
     if: github.ref == 'refs/heads/main'
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 25
     permissions:
       contents: write
@@ -34,7 +34,7 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$TAG" == v2.1.0-beta.2 ]]
-          git clone --depth=1 --branch main "https://github.com/$GH_REPO.git" code
+          git -c http.version=HTTP/1.1 clone --depth=1 --branch main "https://github.com/$GH_REPO.git" code
           cd code
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test -s "releases/$TAG.md"
@@ -85,7 +85,7 @@ jobs:
         env:
           MANIFEST: ${{ needs.prepare.outputs.manifest }}
         run: |
-          curl.exe -q -fsSL --proto '=https' --retry 3 "https://raw.githubusercontent.com/$env:GITHUB_REPOSITORY/$env:GITHUB_SHA/qa/windows.ps1" -o windows.ps1
+          curl.exe -q -fsSL --proto '=https' --retry 6 --retry-all-errors --connect-timeout 15 --max-time 100 "https://raw.githubusercontent.com/$env:GITHUB_REPOSITORY/$env:GITHUB_SHA/qa/windows.ps1" -o windows.ps1
           if($LASTEXITCODE -ne 0){throw 'Cannot load test harness'}
           ./windows.ps1 -Tag $env:TAG -Draft
   android:
@@ -110,7 +110,7 @@ jobs:
           API: ${{ matrix.api }}
         run: |
           set -euo pipefail
-          curl -q -fsSL --proto '=https' --retry 3 "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/qa/android/hosted.sh" -o hosted.sh
+          curl -q -fsSL --proto '=https' --retry 6 --retry-all-errors --connect-timeout 15 --max-time 100 "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/qa/android/hosted.sh" -o hosted.sh
           bash hosted.sh
   publish:
     needs: [prepare, windows, android]
