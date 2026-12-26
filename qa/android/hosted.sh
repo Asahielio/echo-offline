@@ -83,16 +83,19 @@ for i in $(seq 1 120);do
   sleep 2
 done
 device shell getprop sys.boot_completed |grep -q '^1'
+# Wait for the input dispatcher and Android launcher to settle after the first boot.
 device shell getprop ro.build.version.release
 device shell getprop ro.product.cpu.abi
 device shell dumpsys webviewupdate |grep 'Current WebView package'
 device shell svc power stayon true
+sleep 6
 device shell input keyevent 82
 pkg=app.echo.offline.practice
 for attempt in $(seq 1 20);do
   if device shell dumpsys window | grep -E 'mCurrentFocus=.*[Ll]auncher';then break;fi
   sleep 1
 done
+sleep 6
 if [[ $API == 35 && "$TAG" == v2.1.0-beta.2 ]];then
   get "https://github.com/$GITHUB_REPOSITORY/releases/download/v2.1.0-beta.1/Echo-Android.apk" previous.apk
   echo "3293c527c601a23496aecf4bacb6feec7a81f40484e175f0c1428b29c8e0e865  previous.apk" | sha256sum -c -

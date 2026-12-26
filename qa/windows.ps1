@@ -6,7 +6,7 @@ $repo=$env:GITHUB_REPOSITORY
 $commit=$env:GITHUB_SHA
 $raw="https://raw.githubusercontent.com/$repo"
 function Receive-File([string]$Uri,[string]$File) {
-    curl.exe -q --retry 3 --retry-all-errors --connect-timeout 20 --max-time 240 -fsSL --proto '=https' --proto-redir '=https' $Uri -o $File
+    curl.exe -q --retry 5 --retry-all-errors --connect-timeout 20 --max-time 240 -fsSL --proto '=https' --proto-redir '=https' $Uri -o $File
     if($LASTEXITCODE -ne 0){throw "Cannot download $File"}
 }
 $os=[System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString()
@@ -47,6 +47,14 @@ if(Test-Path qa-output.log){
     if($LASTEXITCODE -ne 0){throw 'Recognition benchmark failed'}
 }
 if($flow -ne 0){throw 'Desktop workflow failed'}
+if($Tag -eq 'v2.1.0-beta.2' -and -not $Candidate) {
+    $prior = if($arch -eq 'ARM64') {'0da5cd2e7bdfe66e76f0a88992e64efe842dad83869c65231016c3394e334e40'} else {'9ad18e52086fd52a70279e54b7a5e7a13ff54c14322fd0fe5936c8dd32dbfd2c'}
+    Receive-File "https://github.com/$repo/releases/download/v2.1.0-beta.1/$exe" "previous.exe"
+    if((Get-FileHash previous.exe).Hash -ne $prior){throw 'Previous EXE mismatch'}
+    Receive-File "$raw/$commit/qa/upgrade.cjs" "upgrade.cjs"
+    node upgrade.cjs previous.exe $exe
+    if($LASTEXITCODE -ne 0){throw 'In-place upgrade failed'}
+}
 if($Tag -ne 'v2.1.0-beta.1') {
     $env:ECHO_CASES='4'
     if($arch -eq 'ARM64') {

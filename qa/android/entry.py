@@ -11,6 +11,16 @@ def read():
     global last_packages
     adb('shell','uiautomator','dump','/data/local/tmp/echo-qa.xml')
     root=ET.fromstring(adb('exec-out','cat','/data/local/tmp/echo-qa.xml').strip())
+    # A fresh AVD may show a delayed launcher ANR. Never dismiss an Echo dialog or assume a pass.
+    if any(x.get('resource-id')=='android:id/aerr_wait' and x.get('package')=='android' for x in root.iter('node')):
+        focused=adb('shell','dumpsys','window')
+        if re.search(r'mCurrentFocus=[^\n]*Application Not Responding: com[.]google[.]android[.]apps[.]nexuslauncher[}]',focused):
+            wait=next(x for x in root.iter('node') if x.get('resource-id')=='android:id/aerr_wait')
+            l,t,r,b=map(int,re.findall(r'\d+',wait.get('bounds','')))
+            print('Fresh VM launcher busy, choosing Wait for the launcher only',flush=True)
+            adb('shell','input','tap',(l+r)//2,(t+b)//2)
+            time.sleep(5)
+            return []
     last_packages=sorted({x.get("package","") for x in root.iter("node")})
     return [(x.get('text','') or x.get('content-desc',''),x.get('resource-id',''),x.get('bounds',''))
             for x in root.iter('node') if x.get('package','') in [pkg,'com.android.permissioncontroller','com.google.android.permissioncontroller','com.google.android.documentsui','com.android.documentsui']]

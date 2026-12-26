@@ -12,7 +12,7 @@ on:
 permissions: {}
 concurrency:
   group: echo-offline-release
-  cancel-in-progress: true
+  cancel-in-progress: false
 env:
   TAG: ${{ inputs.version || 'v2.1.0-beta.2' }}
   GH_REPO: ${{ github.repository }}
@@ -73,7 +73,7 @@ jobs:
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 15
     steps:
-      - name: Download from draft with read-only access
+      - name: Download the verified draft using the GitHub CLI
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}

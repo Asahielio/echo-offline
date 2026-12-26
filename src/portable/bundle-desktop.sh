@@ -14,6 +14,6 @@ unzip -p "$apk" assets/model.tar.gz > "$work/model.tar.gz"
 cp ../LICENSE "$work/LICENSE"
 bash portable/bootstrap.sh "$work"
 bash portable/package.sh "$work" "$apk"
-lipo -verify_arch arm64 x86_64 "$work/Echo.app/Contents/MacOS/Echo"
+lipo "$work/Echo.app/Contents/MacOS/Echo" -verify_arch arm64 x86_64
 cmp ../NOTICE "$work/site/NOTICE"
 cmp ../GO-LICENSE "$work/site/GO-LICENSE"
