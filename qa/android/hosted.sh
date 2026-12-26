@@ -53,10 +53,17 @@ fi
 test -x "$tools/avdmanager"
 "$tools/sdkmanager" --version
 "$tools/sdkmanager" --install "emulator" "$image" </dev/null > sdk.log || { tail -15 sdk.log;exit 1; }
-echo no | "$tools/avdmanager" create avd -n echo_qa -k "$image" --device pixel_6
+export ANDROID_USER_HOME="$RUNNER_TEMP/echo-android"
+export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+mkdir -p "$ANDROID_AVD_HOME"
+avd="$ANDROID_AVD_HOME/echo_qa.avd"
+echo no | "$tools/avdmanager" create avd -n echo_qa -k "$image" --device pixel_6 -p "$avd"
+test -s "$avd/config.ini"
+printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-%s\n' "$avd" "$API" > "$ANDROID_AVD_HOME/echo_qa.ini"
+"$ANDROID_HOME/emulator/emulator" -list-avds |grep -Fx echo_qa
 export ANDROID_SERIAL=emulator-5554 ECHO_ADB="$ANDROID_HOME/platform-tools/adb"
 device(){ "$ECHO_ADB" -s "$ANDROID_SERIAL" "$@"; }
-"$ANDROID_HOME/emulator/emulator" -avd echo_qa -port 5554 -gpu swiftshader_indirect -no-snapshot -no-window -no-boot-anim -no-audio -cores 2 -memory 3072 >boot.log 2>&1 &
+"$ANDROID_HOME/emulator/emulator" -avd echo_qa -port 5554 -gpu swiftshader -no-snapshot -no-window -no-boot-anim -no-audio -cores 2 -memory 3072 >boot.log 2>&1 &
 emu=$!
 trap 'if [[ $? -ne 0 ]];then tail -15 boot.log; fi; device emu kill || true' EXIT
 for i in $(seq 1 120);do
