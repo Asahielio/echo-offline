@@ -74,9 +74,20 @@ printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-%s\n' "$avd" "$API" > "$
 "$ANDROID_HOME/emulator/emulator" -list-avds |grep -Fx echo_qa
 export ANDROID_SERIAL=emulator-5554 ECHO_ADB="$ANDROID_HOME/platform-tools/adb"
 device(){ "$ECHO_ADB" -s "$ANDROID_SERIAL" "$@"; }
-"$ANDROID_HOME/emulator/emulator" -avd echo_qa -port 5554 -gpu swiftshader -no-snapshot -no-window -no-boot-anim -no-audio -cores 2 -memory 3072 >boot.log 2>&1 &
+audio=(-no-audio)
+if [[ ${AUDIO_TEST:-silent} == default ]];then audio=();fi
+echo "Virtual audio device: ${AUDIO_TEST:-silent}"
+"$ANDROID_HOME/emulator/emulator" -avd echo_qa -port 5554 -gpu swiftshader -no-snapshot -no-window -no-boot-anim "${audio[@]}" -cores 2 -memory 3072 >boot.log 2>&1 &
 emu=$!
-trap 'if [[ $? -ne 0 ]];then tail -15 boot.log; fi; device emu kill || true' EXIT
+diagnose(){
+  # This only runs on a disposable clean AVD. Do not include the audio signal or a full device log.
+  tail -8 boot.log
+  device shell dumpsys window | grep 'mCurrentFocus' || true
+  device logcat -d -v brief |grep -Ei 'FATAL EXCEPTION|WebView.*(crashed|gone)|render process.*crash|MediaCodec.*(fail|error)|Fatal signal|ANR in |lowmemorykiller|audioflinger.*failed|AwContents.*destroyed' |tail -22 || true
+  device shell dumpsys activity exit-info app.echo.offline.practice | grep -E 'process=|reason=|status=|timestamp=|description=' | head -25 || true
+  device logcat -d -b crash | grep -E 'Fatal signal|FATAL EXCEPTION|Abort message|Cmdline:|signal [0-9]|#0[0-3] pc|Process: ' | tail -28 || true
+}
+trap 'if [[ $? -ne 0 ]];then diagnose; fi; device emu kill || true' EXIT
 for i in $(seq 1 120);do
   if ! kill -0 "$emu" 2>/dev/null;then tail -15 boot.log;exit 1;fi
   if device shell getprop sys.boot_completed 2>/dev/null|grep -q '^1';then break;fi
@@ -110,9 +121,14 @@ else
 fi
 device shell am start -W -n "$pkg/.Main"
 device shell dumpsys window | grep mCurrentFocus || true
-python3 -IB entry.py
+if [[ "$STAGE" == candidate ]];then
+  python3 -IB entry.py || { diagnose; touch original.failed; }
+else
+  python3 -IB entry.py
+fi
 device shell am force-stop "$pkg"
 device uninstall "$pkg"
+sleep 2
 device install --no-incremental qa-Echo-Android.apk
 device install --no-incremental qa-aligned.apk
 device shell pm grant "$pkg" android.permission.RECORD_AUDIO
@@ -136,7 +152,7 @@ measure(){
   done
   wait "$pid"
   grep -E 'QA (boot|start|end|demo|history|released|mic|endpoint|layout|profile)|INSTRUMENTATION_RESULT' "$profile.log" || true
-  grep -q 'stream=PASS' "$profile.log" || { tail -12 "$profile.log"; device logcat -d -b crash |tail -10;exit 1; }
+  grep -q 'stream=PASS' "$profile.log" || { tail -12 "$profile.log";exit 1; }
   python3 -IB score.py "$profile.log" voices "$count"
 }
 if [[ $API == 35 ]];then
@@ -147,3 +163,4 @@ fi
 if [[ "$STAGE" == compare ]];then
   measure compact 48 bench
 fi
+test ! -e original.failed

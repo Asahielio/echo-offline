@@ -37,7 +37,9 @@ def report(log, voices, count=48):
             firstMs=items[0][3],warmP50ms=statistics.median(warm) if warm else None,
             warmP95ms=warm[math.ceil(.95*len(warm))-1] if warm else None,
             audioSec=round(audio,3),rtf=round(sum(x[3] for x in items)/1000/audio,3))))
-    if sum(x[5] for x in completed)<count*.95 or sum(x[1] for x in completed)>sum(x[2] for x in completed)*.30:
+    # The full, pinned suite has a known 58/592 baseline. A smoke subset has more variance.
+    ceiling=.12 if count==48 else .30
+    if not all(x[5] for x in completed) or sum(x[1] for x in completed)>sum(x[2] for x in completed)*ceiling:
         raise RuntimeError("Recognition regression: empty or high-error output")
 
 def memory(log):
@@ -48,6 +50,22 @@ def memory(log):
         h,m,s=map(int,t.split(':'))
         return h*3600+60*m+s
     def cpu(x):return seconds(x[6])+seconds(x[7])
+    if len(records)<2:
+        raise RuntimeError("No usable Android CPU or memory samples")
+    # elapsedRealtime() in the test process and /proc/uptime both include device sleep.
+    # Use only full sampling intervals inside the speech loop. Never include the idle timer.
+    output=Path(log).with_suffix('.log').read_text()
+    bounds=re.search(r'QA start (\d+).*?QA end (\d+)',output,re.S)
+    if bounds:
+        lo,hi=[int(v)/1000 for v in bounds.groups()]
+        observed=[x for x in records if lo<=float(x[0])<=hi]
+        if len(observed)>=2:
+            first,last=observed[0],observed[-1]
+            seconds_in_loop=float(last[0])-float(first[0])
+            if seconds_in_loop>0 and first[1:3]==last[1:3]:
+                print('CPU',json.dumps(dict(wallSec=round(seconds_in_loop,2),
+                    cpuSec=cpu(last)-cpu(first),avgCores=round((cpu(last)-cpu(first))/seconds_in_loop,2),
+                    sampleCount=len(observed))))
     a,b=records[0],records[-1]
     span=float(b[0])-float(a[0])
     print('MEM',dict(n=len(pss),firstMiB=pss[0],peakMiB=max(pss),lastMiB=pss[-1],

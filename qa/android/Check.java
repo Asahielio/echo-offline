@@ -10,6 +10,7 @@ import java.util.concurrent.*;
 public final class Check extends Instrumentation {
     WebView web;
     Bundle args;
+    String stage="cold launch";
     public void onCreate(Bundle b){super.onCreate(b);args=b;start();}
     WebView find(View v){
         if(v instanceof WebView)return (WebView)v;
@@ -25,7 +26,7 @@ public final class Check extends Instrumentation {
         ArrayBlockingQueue<String> q=new ArrayBlockingQueue<>(1);
         web.post(()->web.evaluateJavascript(s,x->q.offer(x==null?"null":x)));
         String x=q.poll(20,TimeUnit.SECONDS);
-        if(x==null)throw new IOException("WebView stalled");
+        if(x==null)throw new IOException("WebView stalled at "+stage);
         return x;
     }
     String waitJS(String test,int seconds)throws Exception{
@@ -92,6 +93,7 @@ public final class Check extends Instrumentation {
                 int[] p=new int[2];web.getLocationOnScreen(p);
                 note("layout top="+p[1]+" height="+web.getHeight()+" window="+activity.getWindow().getDecorView().getHeight());
             });
+            stage="check insets";
             boolean current="true".equals(js("!!document.getElementById('importTake')"));
             if(current) {
                 int[] position=new int[3];
@@ -102,9 +104,12 @@ public final class Check extends Instrumentation {
                 });
                 if(position[0]<=0||position[1]>=position[2])throw new IOException("System bar occludes WebView");
             }
+            stage="load test helpers";
             js(new String(read("sample.js"),"UTF-8"));
+            stage="enter lesson";
             js("$('start').click()");waitJS("!$('room').hidden",6);
             if("true".equals(js("!!document.getElementById('importTake')"))){
+                stage="play bundled example";
                 check("document.documentElement.scrollWidth<=innerWidth+1");
                 js("$('speed').value='.8';$('listen').click()");
                 waitJS("!!activeAudio&&activeAudio.currentTime>0&&activeAudio.playbackRate===.8",8);
@@ -126,6 +131,7 @@ public final class Check extends Instrumentation {
                 }
                 js("reset();navigator.mediaDevices.getUserMedia=qaGet");
             }
+            stage="benchmark local speech";
             note("start "+SystemClock.elapsedRealtime());
             for(int i=0;i<count;i++){
                 String id=cases.getJSONObject(i%cases.length()).getString("id");
@@ -134,6 +140,7 @@ public final class Check extends Instrumentation {
             }
             note("end "+SystemClock.elapsedRealtime());
             if(!mode.equals("bench")){
+                stage="virtual speech stream";
                 sample(cases.getJSONObject(0).getString("id"),"'stream'",50);
                 check("!!take && !busy && !capture && !!take.heard");
                 js("$('keep').checked=true;$('vocab').value='qa check';buttons('rating')[2].click()");
@@ -143,6 +150,7 @@ public final class Check extends Instrumentation {
             }
             if(profile.equals("compact")&&!patched)throw new IOException("Override not used");
             note("profile "+profile+" override="+patched);
+            stage="release recognizer";
             if(!mode.equals("idle"))js("releaseLocal()");
             waitJS("!model && !cancelLocal",40);
             note("released "+SystemClock.elapsedRealtime());
