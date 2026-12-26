@@ -3,7 +3,12 @@
 set -euo pipefail
 [[ $GITHUB_ACTIONS == true && $RUNNER_OS == Linux && "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[a-z]+\.[0-9]+)?$ ]]
 [[ $API =~ ^(31|32|33|34|35|36)$ ]]
-[[ $SCENARIO =~ ^(signed|measure)$ ]]
+[[ $SCENARIO =~ ^(signed|measure|session)$ ]]
+ram=3072
+if [[ $SCENARIO == session ]];then
+  [[ $STAGE == public && $TAG == v2.1.0-beta.2 && $API == 35 ]]
+  ram=2048
+fi
 raw="https://raw.githubusercontent.com/$GITHUB_REPOSITORY"
 get(){ curl -q -fsSL --proto '=https' --proto-redir '=https' --max-time 280 --retry 5 --retry-all-errors --connect-timeout 15 "$1" -o "$2"; }
 base="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG"
@@ -46,6 +51,10 @@ else
   get "$raw/$GITHUB_SHA/qa/fixtures/test-clean-48.zip" clips.zip
   python3 -IB fixtures.py clips.zip voices
   cp sample.js voices/
+  if [[ $SCENARIO == session ]];then
+    get "$raw/$GITHUB_SHA/qa/session.js" voices/session.js
+    get "$raw/$GITHUB_SHA/qa/duration.py" duration.py
+  fi
   if [[ $TAG == v2.1.0-beta.2 ]];then
     get "$raw/$GITHUB_SHA/qa/movie.js" voices/movie.js
     get "$raw/$GITHUB_SHA/qa/fixtures/echo-dialogue.mp4" voices/echo-dialogue.mp4
@@ -105,7 +114,7 @@ if [[ $API == 31 && "$TAG" == v2.1.0-beta.2 ]];then
 fi
 check_kvm
 "$ANDROID_HOME/emulator/emulator" -accel-check
-"$ANDROID_HOME/emulator/emulator" -avd echo_qa -port 5554 -gpu swiftshader -no-snapshot -no-window -no-boot-anim -no-audio -cores 2 -memory 3072 >boot.log 2>&1 &
+"$ANDROID_HOME/emulator/emulator" -avd echo_qa -port 5554 -gpu swiftshader -no-snapshot -no-window -no-boot-anim -no-audio -cores 2 -memory "$ram" >boot.log 2>&1 &
 emu=$!
 diagnose(){
   # This only runs on a disposable clean AVD. Do not include the audio signal or a full device log.
@@ -220,10 +229,12 @@ fi
 if $test_update;then update_provider;fi
 device install --no-incremental qa-Echo-Android.apk
 device install --no-incremental qa-aligned.apk
-device shell pm grant "$pkg" android.permission.RECORD_AUDIO
+if [[ $SCENARIO != session ]];then device shell pm grant "$pkg" android.permission.RECORD_AUDIO;fi
 measure(){
-  local profile=$1 count=$2 mode=$3
+  local profile=$1 count=$2 mode=$3 gap=3 n=0
+  if [[ $mode == session ]];then gap=8;fi
   local limit=720
+  if [[ $mode == session ]];then limit=8320;fi
   if [[ $count -lt 10 ]];then limit=275;fi
   echo "WebView test $profile, $mode ($count)"
   timeout "$limit" "$ECHO_ADB" -s "$ANDROID_SERIAL" shell am instrument -w -r -e mode "$mode" -e profile "$profile" -e count "$count" app.echo.offline.qa/.Check >"$profile.log" &
@@ -241,17 +252,37 @@ measure(){
        t1=$(ps -p "$pid" -o TIME|tail -1);t2=$(ps -p "$r" -o TIME|tail -1)
        echo "$t $pid $r $a $b $avail $t1 $t2"
     fi' >>"$profile.mem"
-    sleep 3
+    if [[ $mode == session ]];then
+      n=$((n+1))
+      if (( n % 30 == 0 ));then grep "QA SESSION_SAMPLE" "$profile.log"|tail -1 || true;fi
+    fi
+    sleep "$gap"
   done
   wait "$pid" || { echo "Instrumented test did not finish";tail -12 "$profile.log";exit 1; }
   grep -E 'QA (boot|start|end|demo|history|released|mic|endpoint|layout|profile)|INSTRUMENTATION_RESULT' "$profile.log" || true
   grep -q 'stream=PASS' "$profile.log" || { tail -12 "$profile.log";exit 1; }
+  if [[ $mode == session ]];then
+    grep 'QA SESSION_PASS' "$profile.log"
+    python3 -IB duration.py
+    return
+  fi
   if [[ $mode == snr15 ]];then
     python3 -IB score.py "$profile.log" voices "$count" --snr15
   else
     python3 -IB score.py "$profile.log" voices "$count"
   fi
 }
+if [[ $SCENARIO == session ]];then
+  measure session 400 session
+  timeout 145 "$ECHO_ADB" -s "$ANDROID_SERIAL" shell am instrument -w -r -e mode reopen app.echo.offline.qa/.Check | tee reopen.log
+  grep -q 'QA SESSION_RELOAD PASS' reopen.log
+  grep -q 'stream=PASS' reopen.log
+  device shell cmd connectivity airplane-mode |grep -i enabled
+  device shell dumpsys activity exit-info "$pkg" >exit.log
+  if grep -E 'reason=(4|5|6|12) |reason=2 .*status=11' exit.log;then exit 1;fi
+  echo 'PASS full session and exit history'
+  exit 0
+fi
 if [[ $API == 35 ]];then
   measure shipped 48 mic
 else

@@ -138,6 +138,41 @@ public final class Check extends Instrumentation {
         if(!new JSONObject(result).optBoolean("paused"))throw new IOException(result);
         note("movie PASS "+result);
     }
+    void session()throws Exception{
+        stage="endurance";
+        check("log.length===0 && !document.hidden");
+        js(new String(read("session.js"),"UTF-8"));
+        note("start "+SystemClock.elapsedRealtime());
+        js("window.qaEnd=null;qaSession().then(x=>qaEnd=x,e=>qaEnd={error:String(e)});true");
+        long stop=SystemClock.elapsedRealtime()+8100000L;
+        while(SystemClock.elapsedRealtime()<stop){
+            SystemClock.sleep(5000);
+            String text=js("({watch:window.qaWatch,end:window.qaEnd})");
+            if(text==null||text.equals("null")||text.equals("{}"))throw new IOException("WebView state lost");
+            JSONObject state=new JSONObject(text);
+            JSONObject watch=state.optJSONObject("watch");
+            if(watch!=null)note("SESSION_SAMPLE "+SystemClock.elapsedRealtime()+" "+watch.toString());
+            JSONObject done=state.optJSONObject("end");
+            if(done==null)continue;
+            if(!done.optBoolean("ok")||done.optInt("cycles")!=40||done.optInt("saved")!=400||
+                done.optInt("retained")!=15||done.optInt("releases")!=40)throw new IOException(done.toString());
+            note("end "+SystemClock.elapsedRealtime());
+            note("SESSION_PASS "+done.toString());
+            return;
+        }
+        throw new IOException("Session exceeded the allowed duration");
+    }
+    void reopenSession()throws Exception{
+        stage="verify saved audio after a cold start";
+        waitJS("log.length===400 && log.filter(r=>r.audio).length===15",25);
+        js("$('journal').click()");
+        waitJS("!!document.querySelector('#entries article')",12);
+        js("Array.from(document.querySelectorAll('#entries article button')).find(e=>e.textContent==='回听').click()");
+        waitJS("!!activeAudio && activeAudio.currentTime>0",12);
+        check("!model && !capture && !requesting");
+        note("SESSION_RELOAD PASS 400 records, 15 clips, replay after restart");
+    }
+
     public void onStart(){
         Bundle end=new Bundle();
         try{
@@ -147,6 +182,11 @@ public final class Check extends Instrumentation {
             if(web==null)throw new IOException("Missing webview");
             waitJS("document.querySelector('#shelf button')!=null",60);
             note("boot "+js("[innerWidth,innerHeight,!!navigator.mediaDevices,typeof AudioWorkletNode,typeof speechSynthesis,typeof WebAssembly,window.isSecureContext]"));
+            String job=args.getString("mode","");
+            if(job.equals("session")||job.equals("reopen")){
+                if(job.equals("session"))session();else reopenSession();
+                end.putString("stream","PASS\n");finish(Activity.RESULT_OK,end);return;
+            }
             if(args.getString("mode","").equals("recovery")){
                 checkRecovery(activity);
                 if(args.getString("movie","").equals("true"))checkMovie();

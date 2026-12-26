@@ -39,6 +39,14 @@ Receive-File "$raw/$commit/qa/fixtures/test-clean-48.zip" "clips.zip"
 python -IB fixtures.py clips.zip voices
 if($LASTEXITCODE -ne 0){throw 'Bad speech fixture'}
 node --version
+if($env:ECHO_ENDURANCE -eq '1'){
+    if($Draft -or $Candidate -or $Tag -ne 'v2.1.0-beta.2'){throw 'Only run against the verified public release'}
+    Receive-File "$raw/$commit/qa/session.js" 'session.js'
+    Receive-File "$raw/$commit/qa/session.cjs" 'session.cjs'
+    node session.cjs $exe
+    if($LASTEXITCODE -ne 0){throw 'Two-hour session did not complete'}
+    return
+}
 $env:ECHO_TARGET=$Tag
 if($Tag -eq 'v2.1.0-beta.2') {
     Receive-File "$raw/$commit/qa/movie.js" "movie.js"

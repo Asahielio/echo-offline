@@ -7,23 +7,26 @@ on:
     inputs:
       tag:
         required: true
-        default: v2.1.0-beta.1
+        default: v2.1.0-beta.2
+      endurance:
+        description: Run the two-hour session on fresh Windows and Android VMs
+        type: boolean
+        default: false
 permissions: {}
 jobs:
   anonymous:
-    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - name: Check public pages and verify all four installers without credentials
         env:
-          TAG: ${{ inputs.tag || 'v2.1.0-beta.1' }}
+          TAG: ${{ inputs.tag || 'v2.1.0-beta.2' }}
         run: |
           set -euo pipefail
           [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[a-z]+\.[0-9]+)?$ ]]
           repo="https://github.com/$GITHUB_REPOSITORY"
           base="$repo/releases/download/$TAG"
-          get() { curl -q -fsSL --proto '=https' --proto-redir '=https' --max-time 160 --retry 5 --retry-all-errors --connect-timeout 15 "$1" -o "$2"; }
+          get() { curl -q -fsSL --proto '=https' --proto-redir '=https' --max-time 120 --retry 5 --retry-all-errors --connect-timeout 15 "$1" -o "$2"; }
           get "$repo/releases/tag/$TAG" page.html
           grep -Fq "Echo Offline" page.html
           get "$repo/blob/$TAG/INSTALL.md" guide.html
@@ -36,8 +39,27 @@ jobs:
             sha256sum "$file"
           done | tee actual
           diff -u <(sort expected) <(sort actual)
+          if [[ "$TAG" == v2.1.0-beta.2 ]];then
+            for item in INSTALL.md NOTICE LICENSE GO-LICENSE;do
+              get "$base/$item" "$item"
+              get "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$TAG/$item" "tagged-$item"
+              cmp "$item" "tagged-$item"
+            done
+            mkdir -p qa src/portable
+            for test in qa/pcm.cjs qa/lifecycle.cjs qa/save.cjs;do
+              get "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/$test" "$test"
+            done
+            unzip -p Echo-Android.apk assets/ui.js >src/ui.js
+            unzip -p Echo-Android.apk assets/local.js >src/portable/local.js
+            for js in src/ui.js src/portable/local.js;do
+              get "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$TAG/$js" source
+              cmp source "$js"
+            done
+            node qa/pcm.cjs
+            node qa/save.cjs
+            node --unhandled-rejections=strict qa/lifecycle.cjs
+          fi
   windows:
-    if: github.event_name == 'workflow_dispatch'
     name: Windows / ${{ matrix.runner }} / public Release
     runs-on: ${{ matrix.runner }}
     strategy:
@@ -49,32 +71,74 @@ jobs:
     steps:
       - name: Download the checksum-verified EXE and exercise offline recognition in Edge
         env:
-          TAG: ${{ inputs.tag || 'v2.1.0-beta.1' }}
+          TAG: ${{ inputs.tag || 'v2.1.0-beta.2' }}
         shell: pwsh
         run: |
           $ErrorActionPreference='Stop'
-          curl.exe -q -fsSL --proto '=https' --retry 6 --retry-all-errors --max-time 200 --connect-timeout 15 "https://raw.githubusercontent.com/$env:GITHUB_REPOSITORY/$env:GITHUB_SHA/qa/windows.ps1" -o windows.ps1
+          curl.exe -q -fsSL --proto '=https' --retry 5 --retry-all-errors --connect-timeout 15 --max-time 160 "https://raw.githubusercontent.com/$env:GITHUB_REPOSITORY/$env:GITHUB_SHA/qa/windows.ps1" -o windows.ps1
           if($LASTEXITCODE -ne 0){throw 'Cannot load test harness'}
           ./windows.ps1 -Tag $env:TAG
   android:
-    name: Android ${{ matrix.api }} / WebView and matching shared library / ${{ matrix.scenario }}
+    name: Android ${{ matrix.api }} / public ${{ matrix.scenario }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - {api: 31, scenario: signed}
-          - {api: 31, scenario: measure}
+        api: [31, 32, 33, 34, 35, 36]
+        scenario: [signed, measure]
     permissions: {}
     steps:
       - name: Check the release signature, install, test permission UI and measure offline speech
         env:
           TAG: ${{ inputs.tag || 'v2.1.0-beta.2' }}
           API: ${{ matrix.api }}
-          STAGE: candidate
+          STAGE: public
           SCENARIO: ${{ matrix.scenario }}
         run: |
           set -euo pipefail
-          curl -q -fsSL --proto '=https' --retry 6 --retry-all-errors --max-time 200 --connect-timeout 15 "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/qa/android/hosted.sh" -o hosted.sh
+          curl -q -fsSL --proto '=https' --retry 5 --retry-all-errors --connect-timeout 15 --max-time 160 "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/qa/android/hosted.sh" -o hosted.sh
+          bash hosted.sh
+  windows-session:
+    if: github.repository == 'Asahielio/echo-offline' && github.event.repository.private == false && (inputs.endurance || (github.event_name == 'push' && contains(github.event.head_commit.message, '[endurance]')))
+    name: Windows / ${{ matrix.runner }} / two-hour session
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [windows-2025, windows-11-arm]
+    timeout-minutes: 155
+    permissions: {}
+    steps:
+      - name: Play, transcribe, replay, save and release in an isolated Edge profile for two hours
+        env:
+          ECHO_ENDURANCE: "1"
+          TAG: ${{ inputs.tag || 'v2.1.0-beta.2' }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          curl.exe -q -fsSL --proto '=https' --retry 5 --retry-all-errors --connect-timeout 15 --max-time 160 "https://raw.githubusercontent.com/$env:GITHUB_REPOSITORY/$env:GITHUB_SHA/qa/windows.ps1" -o windows.ps1
+          if($LASTEXITCODE -ne 0){throw 'Cannot load test harness'}
+          ./windows.ps1 -Tag $env:TAG
+  android-session:
+    if: github.repository == 'Asahielio/echo-offline' && github.event.repository.private == false && (inputs.endurance || (github.event_name == 'push' && contains(github.event.head_commit.message, '[endurance]')))
+    name: Android ${{ matrix.api }} / public ${{ matrix.scenario }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 155
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [35]
+        scenario: [session]
+    permissions: {}
+    steps:
+      - name: Test two hours of offline use on a 2 GiB Android emulator
+        env:
+          TAG: ${{ inputs.tag || 'v2.1.0-beta.2' }}
+          API: ${{ matrix.api }}
+          STAGE: public
+          SCENARIO: ${{ matrix.scenario }}
+        run: |
+          set -euo pipefail
+          curl -q -fsSL --proto '=https' --retry 5 --retry-all-errors --connect-timeout 15 --max-time 160 "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/qa/android/hosted.sh" -o hosted.sh
           bash hosted.sh
