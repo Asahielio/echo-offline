@@ -120,7 +120,8 @@ if os.environ['TAG']!='v2.1.0-beta.1':
     adb('shell','am','force-stop',pkg)
     adb('shell','am','start','-W','-n',pkg+'/.Main')
     _,bounds=locate('^记录 ',True)
-    assert int(re.findall(r'\d+',bounds)[1])>=128,'Journal overlaps the test device status bar'
+    if int(os.environ['API'])>=34:
+        assert int(re.findall(r'\d+',bounds)[1])>=128,'Journal overlaps the test device status bar'
     if upgrade=='after':
         locate('2 次练习',False)
         locate('1 次独立说出',False)

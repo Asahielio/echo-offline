@@ -1,4 +1,4 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="app.echo.offline.practice" android:versionCode="213" android:versionName="2.1.0-beta.2">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="app.echo.offline.practice" android:versionCode="214" android:versionName="2.1.0-beta.2">
  <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="35"/>
  <uses-permission android:name="android.permission.RECORD_AUDIO"/>
  <!-- WebView requires audio routing even after the user approves RECORD_AUDIO. -->

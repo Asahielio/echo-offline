@@ -2,7 +2,7 @@
 # Disposable hosted runner only. No personal device, signing key, or application data.
 set -euo pipefail
 [[ $GITHUB_ACTIONS == true && $RUNNER_OS == Linux && "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[a-z]+\.[0-9]+)?$ ]]
-[[ $API =~ ^(34|35|36)$ ]]
+[[ $API =~ ^(31|33|34|35|36)$ ]]
 [[ $SCENARIO =~ ^(signed|measure)$ ]]
 raw="https://raw.githubusercontent.com/$GITHUB_REPOSITORY"
 get(){ curl -q -fsSL --proto '=https' --proto-redir '=https' --max-time 280 --retry 5 --retry-all-errors --connect-timeout 15 "$1" -o "$2"; }
@@ -30,7 +30,7 @@ if [[ "$TAG" == v2.1.0-beta.2 ]];then
   grep -q 'android.permission.RECORD_AUDIO' permissions
   grep -q 'android.permission.MODIFY_AUDIO_SETTINGS' permissions
   "$bt/aapt2" dump badging Echo-Android.apk >badging
-  grep "versionCode='213' versionName='2.1.0-beta.2'" badging
+  grep "versionCode='214' versionName='2.1.0-beta.2'" badging
 fi
 if [[ "$SCENARIO" == signed ]];then
   get "$raw/$GITHUB_SHA/qa/android/entry.py" entry.py
@@ -108,11 +108,17 @@ device shell getprop ro.product.cpu.abi
 device shell dumpsys webviewupdate |grep 'Current WebView package'
 # A clean Google APIs AVD has no credentials. Do not inject MENU during boot.
 device shell svc power stayon true
+# Disconnect the disposable Android guest, leaving the runner and all real devices untouched.
+device shell cmd connectivity airplane-mode enable
+device shell svc wifi disable
+device shell svc data disable
+device shell cmd connectivity airplane-mode | grep -i enabled
+device shell grep MemTotal /proc/meminfo
 sleep 12
 pkg=app.echo.offline.practice
 ready=false
 for attempt in $(seq 1 60);do
-  if device shell dumpsys window | grep -E 'mCurrentFocus=.*[.]NexusLauncherActivity[}]';then
+  if device shell dumpsys window | grep -E 'mCurrentFocus=.*([.]NexusLauncherActivity|[.]Launcher)[}]';then
     ready=true
     break
   fi
@@ -120,6 +126,12 @@ for attempt in $(seq 1 60);do
 done
 $ready || { echo 'Launcher not ready on the clean VM'; exit 1; }
 sleep 8
+device shell dumpsys connectivity |grep -i 'active default network' || true
+device shell cmd connectivity airplane-mode | grep -i enabled
+if device shell ip route show table all |grep -E '^default .*dev (wlan|rmnet|eth)';then
+  echo "Unexpected default route in clean Android guest"
+  exit 1
+fi
 echo "WebView scenario $SCENARIO"
 if [[ "$SCENARIO" == signed ]];then
   if [[ $API == 35 && "$TAG" == v2.1.0-beta.2 ]];then
@@ -139,7 +151,7 @@ if [[ "$SCENARIO" == signed ]];then
   python3 -IB entry.py
   device shell am force-stop "$pkg"
   device shell dumpsys activity exit-info "$pkg" >exit.log
-  if grep -E 'reason=(4|5|6) |reason=2 .*status=11' exit.log;then
+  if grep -E 'reason=(4|5|6|12) |reason=2 .*status=11' exit.log;then
     echo 'Unexpected app or renderer exit during signed test'
     exit 1
   fi

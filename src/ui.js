@@ -486,10 +486,16 @@ function replay(pcm){
 $('mine').onclick=()=>{if(take)replay(take.pcm)};
 buttons('rating').forEach((btn,rating)=>btn.onclick=async()=>{
  if(capture||requesting||busy||saving)return notify('请先结束录音或分析');
- saving=true;quiet();const r=current();
- const meta={id:crypto.randomUUID().replaceAll('-',''),line:line(r),en:r.en,role:r.role||'',title:course.title,rating,duration:take?.duration||0,keep:$('keep').checked,
-  heard:take?.heard||'',model:take?.model||'',note:take?.note||'',flag:!!take?.flag};
+ saving=true;
  try{
+  quiet();const r=current();
+  // Some supported WebViews have getRandomValues but no randomUUID.
+  // Keep local keys at 32 hex characters, and unlock saving on any preparation failure.
+  const bytes=new Uint8Array(16);
+  try{crypto.getRandomValues(bytes)}catch{throw Error('暂时无法创建练习记录。录音仍可回听，请稍后重试。')}
+  const id=Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');
+  const meta={id,line:line(r),en:r.en,role:r.role||'',title:course.title,rating,duration:take?.duration||0,keep:$('keep').checked,
+   heard:take?.heard||'',model:take?.model||'',note:take?.note||'',flag:!!take?.flag};
   for(const k of ['vocab','meaning','correction','speaker'])meta[k]=$(k).value.trim();
   if(meta.correction)meta.en=meta.correction;
   if(meta.speaker)meta.role=meta.speaker;

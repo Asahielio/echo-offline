@@ -24,6 +24,22 @@ async function verifyEntry(p){
  });
  assert(clips.every(([code,duration,peak])=>code===200&&duration>1&&duration<5&&peak>.25&&peak<.99));
  console.log('PASS ten offline examples, decoded speech levels and 0.8x playback');
+ const legacySave=await p.evaluate(async()=>{
+   // Limit the old-platform simulation to this tab and a single save attempt.
+   const rand=Object.getOwnPropertyDescriptor(crypto,'getRandomValues');
+   const uuid=Object.getOwnPropertyDescriptor(crypto,'randomUUID');
+   try{
+     Object.defineProperty(crypto,'randomUUID',{configurable:true,value:undefined});
+     Object.defineProperty(crypto,'getRandomValues',{configurable:true,value:()=>{throw Error('unavailable')}});
+     await buttons('rating')[2].onclick();
+     return !saving&&idx===0&&$('notice').textContent.includes('重试')&&log.length===0
+   }finally{
+     if(rand)Object.defineProperty(crypto,'getRandomValues',rand);else delete crypto.getRandomValues;
+     if(uuid)Object.defineProperty(crypto,'randomUUID',uuid);else delete crypto.randomUUID
+   }
+ });
+ assert(legacySave);
+ console.log('PASS unavailable record ID leaves rating controls available for retry');
  const opening=await p.evaluate(async()=>{
   const prev=navigator.mediaDevices.getUserMedia;
   const c=new AudioContext(),dest=c.createMediaStreamDestination();

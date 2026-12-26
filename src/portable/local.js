@@ -81,13 +81,16 @@ if(location.hostname==='127.0.0.1'){
  async function heartbeat(){
   if(checking)return;
   checking=true;
+  let timer;
   try{
-   const resp=await fetch('/alive',{cache:'no-store',signal:AbortSignal.timeout(4000)});
+   const control=new AbortController();
+   timer=setTimeout(()=>control.abort(),4000);
+   const resp=await fetch('/alive',{cache:'no-store',signal:control.signal});
    if(resp.status!==204)throw Error();
    $('serviceWarning').hidden=true
   }catch{
    $('serviceWarning').hidden=false
-  }finally{checking=false}
+  }finally{clearTimeout(timer);checking=false}
  }
  setInterval(heartbeat,30000);
  document.addEventListener('visibilitychange',()=>{if(!document.hidden)heartbeat()});

@@ -2,8 +2,9 @@
 # Disposable CI profile. Requires the reviewed, pinned browser driver and a local Chrome installation.
 set -euo pipefail
 test -x "$1"
-test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$(dirname "$1")/../Info.plist")" = 213
+test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$(dirname "$1")/../Info.plist")" = 214
 node qa/pcm.cjs
+node qa/save.cjs
 node --unhandled-rejections=strict qa/lifecycle.cjs
 archive="$RUNNER_TEMP/driver.tgz"
 curl -q -fsSL --proto '=https' --retry 3 https://registry.npmjs.org/playwright-core/-/playwright-core-1.56.1.tgz -o "$archive"

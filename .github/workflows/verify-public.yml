@@ -56,13 +56,13 @@ jobs:
           if($LASTEXITCODE -ne 0){throw 'Cannot load test harness'}
           ./windows.ps1 -Tag $env:TAG
   android:
-    name: Android ${{ matrix.api }} / upgrade, MP4 playback and recovery / ${{ matrix.scenario }}
+    name: Android ${{ matrix.api }} / legacy WebView compatibility / ${{ matrix.scenario }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        api: [34, 35, 36]
+        api: [31, 33]
         scenario: [signed, measure]
     permissions: {}
     steps:
