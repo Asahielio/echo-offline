@@ -183,7 +183,7 @@ measure(){
     sleep 3
   done
   wait "$pid"
-  grep -E 'QA (boot|start|end|demo|history|released|mic|endpoint|layout|profile)|INSTRUMENTATION_RESULT' "$profile.log" || true
+  grep -E 'QA (boot|policy|start|end|demo|history|released|mic|endpoint|layout|profile)|INSTRUMENTATION_RESULT' "$profile.log" || true
   grep -q 'stream=PASS' "$profile.log" || { tail -12 "$profile.log";exit 1; }
   if [[ $mode == snr15 ]];then
     python3 -IB score.py "$profile.log" voices "$count" --snr15

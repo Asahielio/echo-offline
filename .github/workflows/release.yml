@@ -122,7 +122,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api: [34, 35, 36]
+        api: [31, 33, 34, 35, 36]
         scenario: [signed, measure]
     steps:
       - name: Load verified Android files from this workflow run
