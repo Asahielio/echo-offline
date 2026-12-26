@@ -57,7 +57,7 @@ jobs:
           if($LASTEXITCODE -ne 0){throw 'Cannot load test harness'}
           ./windows.ps1 -Tag $env:TAG
   android:
-    name: Android ${{ matrix.api }} / Android 12 WebView recovery after a cold boot / ${{ matrix.scenario }}
+    name: Android ${{ matrix.api }} / WebView and matching shared library / ${{ matrix.scenario }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
