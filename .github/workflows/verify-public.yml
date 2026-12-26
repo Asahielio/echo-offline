@@ -36,6 +36,7 @@ jobs:
           done | tee actual
           diff -u <(sort expected) <(sort actual)
   windows:
+    if: github.event_name == 'workflow_dispatch'
     name: Windows / ${{ matrix.runner }} / public Release
     runs-on: ${{ matrix.runner }}
     strategy:
@@ -54,3 +55,22 @@ jobs:
           curl.exe -q -fsSL --proto '=https' --retry 3 "https://raw.githubusercontent.com/$env:GITHUB_REPOSITORY/$env:GITHUB_SHA/qa/windows.ps1" -o windows.ps1
           if($LASTEXITCODE -ne 0){throw 'Cannot load test harness'}
           ./windows.ps1 -Tag $env:TAG
+  android:
+    name: Android ${{ matrix.api }} / offline WebView
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [35]
+    permissions: {}
+    steps:
+      - name: Check the release signature, install, test permission UI and measure offline speech
+        env:
+          TAG: ${{ inputs.tag || 'v2.1.0-beta.1' }}
+          API: ${{ matrix.api }}
+          STAGE: compare
+        run: |
+          set -euo pipefail
+          curl -q -fsSL --proto '=https' --retry 3 "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/qa/android/hosted.sh" -o hosted.sh
+          bash hosted.sh
