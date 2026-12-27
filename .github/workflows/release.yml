@@ -2,19 +2,19 @@ name: Package offline release
 on:
   push:
     branches: [main]
-    paths: [releases/v2.1.0-beta.3.md]
+    paths: [releases/v2.1.0-beta.4.md]
   workflow_dispatch:
     inputs:
       version:
         description: Build a private draft matching the signed Android version on main
         required: true
-        default: v2.1.0-beta.3
+        default: v2.1.0-beta.4
 permissions: {}
 concurrency:
   group: echo-offline-release
   cancel-in-progress: false
 env:
-  TAG: ${{ inputs.version || 'v2.1.0-beta.3' }}
+  TAG: ${{ inputs.version || 'v2.1.0-beta.4' }}
   GH_REPO: ${{ github.repository }}
 jobs:
   prepare:
@@ -33,7 +33,7 @@ jobs:
           GOMAXPROCS: 2
         run: |
           set -euo pipefail
-          [[ "$TAG" == v2.1.0-beta.3 ]]
+          [[ "$TAG" == v2.1.0-beta.4 ]]
           git -c http.version=HTTP/1.1 clone --depth=1 --branch main "https://github.com/$GH_REPO.git" code
           cd code
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
@@ -154,7 +154,7 @@ jobs:
           MANIFEST: ${{ needs.prepare.outputs.manifest }}
         run: |
           set -euo pipefail
-          [[ "$TAG" == v2.1.0-beta.3 ]]
+          [[ "$TAG" == v2.1.0-beta.4 ]]
           git clone --depth 1 --branch main "https://github.com/$GH_REPO.git" code
           cd code
           if [[ "$(git rev-parse HEAD)" != "$GITHUB_SHA" ]];then

@@ -64,9 +64,34 @@ function listenAgain(ids,confidence){
  }
  save();return [...new Set(hints)].slice(0,3)
 }
+// Padding across a steady broadband background creates an abrupt noise step.
+// Compare the quietest 20 ms of first differences with average signal power.
+function useContext(pcm){
+ let total=0,floor=Infinity,frames=0;
+ for(let i=0;i+320<=pcm.length;i+=320){
+  let d=0;
+  for(let j=i;j<i+320;j++){
+   const x=pcm[j],delta=j===i?0:x-pcm[j-1];
+   d+=delta*delta;total+=x*x
+  }
+  floor=Math.min(floor,d);frames++
+ }
+ return floor*frames<total*.01
+}
 async function transcribe(pcm){
  if(!(pcm instanceof Int16Array)||pcm.length<4000||pcm.length>240000)throw Error('samples');
  if(!variableLevel(pcm))return {text:"",uncertain:[]};
+ // Keep the saved take unchanged. Test signal quality on real samples before
+ // adding context. Limit work on long clips, slow devices and invalid output.
+ if(pcm.length>236800||!useContext(pcm))return infer(pcm);
+ const padded=new Int16Array(pcm.length+3200);
+ padded.set(pcm,1600);
+ const start=performance.now();
+ const first=await infer(padded);
+ if(first.text||pcm.length>128000||performance.now()-start>1500)return first;
+ return infer(pcm)
+}
+async function infer(pcm){
  const values=Float32Array.from(pcm,x=>x/32768);
  const hidden=(await encoder.run({input_values:new T('float32',values,[1,values.length])})).last_hidden_state;
  const args={encoder_hidden_states:hidden};

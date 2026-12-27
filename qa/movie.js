@@ -103,6 +103,39 @@ window.qaMovie=async function (b64) {
  await wait(()=>video.paused&&!video.seeking&&get('status').textContent==='轮到你了 · 未录音','first cue');
  const firstCue=video.currentTime;
  ensure(Math.abs(firstCue-.1)<.045&&!capture&&!requesting&&get('listen').textContent==='练习结束','first cue or unwanted recording');
- return {first,prompt,response,rate,paused:video.paused,stepStart,stepEnd,gapStop,firstCue}
+ get('today').click();await wait(()=>!get('home').hidden,'return from gap');
+ get('importBtn').click();
+ const pieces='WEBVTT\n\n00:00.200 --> 00:01.050\n<v A>Will you</v>\n\n00:01.050 --> 00:02.020\n<v A>join us?</v>\n\n00:02.500 --> 00:03.600\n<v B>Sure.</v>\n\n00:03.800 --> 00:05.320\n<v B>I will.</v>\n';
+ file('subs',new File([pieces],'echo-fragments.vtt',{type:'text/vtt'}));
+ file('file',new File([Uint8Array.from(atob(b64),c=>c.charCodeAt(0))],'pieces.mp4',{type:'video/mp4'}));
+ get('add').click();await wait(()=>!get('importer').open&&get('chosen').textContent==='echo-fragments.vtt','pieces import');
+ get('start').click();await wait(()=>!get('room').hidden,'pieces start');
+ select('mode','逐句暂停');select('speed','1');
+ ensure(get('en').textContent==='Will you join us?','missing continuation');
+ await play('本句结束',.2,2.02);
+ get('listen').click();await wait(()=>video.paused&&get('status').textContent==='本句结束'&&get('en').textContent==='Sure.','skip duplicate fragment');
+ select('actor','B');select('mode','我来演');get('next').click();
+ let other=false,self=false;
+ const watchLead=setInterval(()=>{if(!video.seeking&&!video.paused){
+  if(video.currentTime>1.10&&video.currentTime<2.02)other=true;
+  if(video.currentTime>=2.5)self=true
+ }},25);
+ try{
+  get('listen').click();
+  await wait(()=>video.paused&&!video.seeking&&get('status').textContent==='轮到你了 · 未录音','alternate actor lead');
+ }finally{clearInterval(watchLead)}
+ ensure(other&&!self&&Math.abs(video.currentTime-3.8)<.045&&!capture&&!requesting,'role context or leak');
+ select('mode','听后跟读');select('actor','');select('mode','逐句暂停');
+ ensure(current().id==='s0-1','fragment history id');
+ get('rating').querySelectorAll('button')[1].click();
+ await wait(()=>idx===1&&!saving,'save joined line');
+ get('journal').click();
+ await wait(()=>!get('history').hidden&&log.length&&log[0].line===chosen+':s0-1','joined journal');
+ if(wordbook)get('wordbook').click();
+ if(difficultOnly)get('difficult').click();
+ const again=Array.from(get('entries').querySelectorAll('article button')).find(b=>b.textContent==='重练此句');
+ ensure(again,'missing practice action');again.click();
+ await wait(()=>!get('room').hidden&&current().id==='s0-1'&&stepMode()&&get('en').textContent==='Will you join us?','re-open saved fragments');
+ return {first,prompt,response,rate,history:true,paused:video.paused,stepStart,stepEnd,gapStop,firstCue,fragments:true,alternate:true}
 };
 true;

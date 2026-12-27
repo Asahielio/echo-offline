@@ -79,6 +79,40 @@ async function goHome(){
  reset();video.removeAttribute('src');video.load();screen('home');await refresh();shelf()
 }
 $('back').onclick=$('today').onclick=$('brand').onclick=goHome;
+// Join only clear mid-sentence breaks. Raw cue ids and individual history stay intact.
+function sentenceRows(rows){
+ const out=[];
+ for(const r of rows){
+  const last=out[out.length-1];
+  // Some subtitles mark a split with dots on both sides of the break.
+  const paired=last&&/(?:\.\.\.|…)$/.test(last.en)&&/^(?:\.\.\.|…)\s*[a-z]/.test(r.en);
+  if(last&&last.role===r.role&&r.a>=last.b&&r.a-last.b<=.240001&&
+     r.b-last.a<=8&&(last.parts||1)<3&&last.en.length+r.en.length<240&&
+     (paired||(/[a-zA-Z0-9,]$/.test(last.en)&&/^[a-z]/.test(r.en)))&&
+     !/^(?:[-–—]|\[|\()/.test(last.en)&&!last.flagged&&!r.flagged){
+   out[out.length-1]={...last,id:(last.parts?last.id:'s'+last.id)+'-'+r.id,
+    parts:(last.parts||1)+1,b:r.b,
+    en:paired?last.en.replace(/\s*(?:\.\.\.|…)$/,'')+' '+r.en.replace(/^(?:\.\.\.|…)\s*/,''):last.en+' '+r.en}
+  }else out.push(r)
+ }
+ return out
+}
+// Prefer a nearby reply from another labelled speaker. Never use the target
+// itself, search over an edit, or assume an unlabelled cue identifies a person.
+function leadFor(r,previous){
+ const near=previous.get(r);
+ if(!near||!r.role||!near.role||near.role!==r.role||r.a-near.b>5||near.b>r.a)return near;
+ let fallback,cur=near;
+ for(let n=0;n<4;n++){
+  const prior=previous.get(cur);
+  if(!prior||r.a-prior.b>12||cur.a-prior.b>5||prior.b>cur.a)break;
+  cur=prior;
+  if(cur.b-cur.a<.35||cur.role===r.role)continue;
+  if(cur.role)return cur;
+  if(!fallback)fallback=cur
+ }
+ return fallback||near
+}
 function schedule(){
  const actor=$('actor').value;
  let rows=course.rows.filter(r=>r.en.trim()&&(!actor||r.role===actor));
@@ -95,6 +129,13 @@ function schedule(){
  }
  // Sequence modes neither truncate the cast nor reorder the conversation for review.
  if(inSequence()&&course.url)rows.sort((a,b)=>a.a-b.a||a.id-b.id);
+ if(stepMode()&&course.url&&!actor){
+  rows=sentenceRows(rows).map(r=>{
+   if(!r.parts)return r;
+   const saved=latest.get(line(r));
+   return saved?{...r,en:saved.correction||r.en,role:saved.speaker||r.role}:r
+  })
+ }
  $('all').hidden=inSequence();
  queue=rows;idx=0;set('all',all?'今日练习':'全部台词');$('search').value='';render()
 }
@@ -160,7 +201,7 @@ $('actor').onchange=$('mode').onchange=e=>{
   if(e.target===$('actor'))$('mode').selectedIndex=0;
   else $('actor').selectedIndex=1
  }
- if(priorActor!==$('actor').value||inSequence()!==wasOrdered)schedule();else render();
+ if(priorActor!==$('actor').value||inSequence()!==wasOrdered||(wasOrdered&&priorMode!==$('mode').selectedIndex))schedule();else render();
  priorActor=$('actor').value;priorMode=$('mode').selectedIndex
 };
 $('start').onclick=async()=>{
@@ -253,7 +294,8 @@ function playMedia(r,previous,before,token,done){
    return seek()
   }
   const left=(b-video.currentTime)*1000/rate;
-  if(!video.seeking&&left<=9)return seek();
+  // Wait for the end of a practice sentence. Retain a guard before a role prompt.
+  if(!video.seeking&&left<=(before||!stepMode()?9:0))return seek();
   // Sleep between checks. Only the last few milliseconds require a fine timer.
   stopTimer=setTimeout(tick,video.seeking||video.readyState<2?80:Math.min(300,Math.max(4,left-8)))
  };
@@ -274,7 +316,7 @@ function play(r,before=false,hands=false,after=null){
   if(hands&&!dirty&&!busy&&$('hands').checked&&!document.hidden)
    speechTimer=setTimeout(()=>{if(token===mediaEpoch)record()},300)
  };
- const previous=course.previous?course.previous.get(r):course.rows[course.rows.indexOf(r)-1];
+ const previous=before?(course.previous?leadFor(r,course.previous):course.rows[course.rows.indexOf(r)-1]):null;
  if(course.url&&r.b){
   playMedia(r,previous,before,token,done)
  }else{
@@ -556,13 +598,20 @@ function words(s){
 }
 function compare(en,text){
  const a=words(en),b=words(text);
- if(!b.length||a.length<3||a.length>45||b.length>90)return '内容太短、太长或没有听清，建议自行对比';
+ // Never infer meaning or issue word-level corrections from a weak match.
+ // A missing or extra negative still deserves a replay, even on a two-word line.
+ const polarity=arr=>arr.filter(w=>['not','no','never','cannot'].includes(w)||w.endsWith("n't")).length;
+ const warning='否定词可能识别有误，请回听确认';
+ const unclear='内容太短、太长或没有听清，建议自行对比';
+ if(!a.length||!b.length||a.length>45||b.length>90)return unclear;
+ const mismatch=polarity(a)!==polarity(b);
+ if(a.length<3)return mismatch?warning:unclear;
  const m=Array.from({length:a.length+1},(_,i)=>Array.from({length:b.length+1},(_,j)=>i+j));
  for(let i=1;i<=a.length;i++)for(let j=1;j<=b.length;j++)
   m[i][j]=Math.min(m[i-1][j]+1,m[i][j-1]+1,m[i-1][j-1]+Number(a[i-1]!==b[j-1]));
  let i=a.length,j=b.length,edits=[];
  if(!m[i][j])return '识别内容一致。再试一次不看字幕复述。';
- if(m[i][j]>Math.max(2,i*.45))return '差异较大，先核对台词或重新录制。';
+ if(m[i][j]>Math.max(2,i*.45))return (mismatch?warning+' · ':'')+'差异较大，先核对台词或重新录制。';
  while(i||j){
   if(i&&j&&a[i-1]===b[j-1]){i--;j--;continue}
   const context=a.slice(Math.max(0,i-2),i+1).join(' ');
@@ -570,8 +619,7 @@ function compare(en,text){
   else if(j&&m[i][j]===m[i][j-1]+1)edits.unshift('可能多读 '+b[--j]);
   else edits.unshift('原句 '+a[--i]+'，听到 '+b[--j])
  }
- const polarity=arr=>arr.filter(w=>['not','no','never','cannot'].includes(w)||w.endsWith("n't")).length;
- if(polarity(a)!==polarity(b))return '否定词可能识别有误，请回听确认 · '+edits.slice(0,2).join(' · ');
+ if(mismatch)return warning+' · '+edits.slice(0,2).join(' · ');
  return edits.slice(0,2).join(' · ')
 }
 async function analyze(mode){
@@ -694,8 +742,12 @@ function renderHistory(){
   if(library[prefix]){
    const train=node('button','重练此句');
    train.onclick=async()=>{
-    quiet();chosen=prefix;shelf();await $('start').onclick();
-    if($('room').hidden)return;
+    // Opening a lesson requires the same active home screen as a fresh start.
+    quiet();chosen=prefix;screen('home');shelf();await $('start').onclick();
+    if(chosen!==prefix||$('room').hidden)return;
+    if(course.url&&e.line.startsWith(prefix+':s')){
+     $('mode').selectedIndex=priorMode=4
+    }
     all=true;schedule();const i=queue.findIndex(r=>line(r)===e.line);
     if(i>=0)move(i);else notify('学习包已更新，原句无法定位')
    };rail.append(train)

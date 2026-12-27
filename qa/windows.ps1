@@ -40,7 +40,7 @@ python -IB fixtures.py clips.zip voices
 if($LASTEXITCODE -ne 0){throw 'Bad speech fixture'}
 node --version
 if($env:ECHO_ENDURANCE -eq '1'){
-    if($Draft -or $Candidate -or $Tag -ne 'v2.1.0-beta.3'){throw 'Only run against the verified public release'}
+    if($Draft -or $Candidate -or $Tag -ne 'v2.1.0-beta.4'){throw 'Only run against the verified public release'}
     Receive-File "$raw/$commit/qa/session.js" 'session.js'
     Receive-File "$raw/$commit/qa/session.cjs" 'session.cjs'
     node session.cjs $exe
@@ -48,7 +48,7 @@ if($env:ECHO_ENDURANCE -eq '1'){
     return
 }
 $env:ECHO_TARGET=$Tag
-if($Tag -eq 'v2.1.0-beta.3') {
+if($Tag -eq 'v2.1.0-beta.4') {
     Receive-File "$raw/$commit/qa/movie.js" "movie.js"
     Receive-File "$raw/$commit/qa/fixtures/echo-dialogue.mp4" "echo-dialogue.mp4"
     if((Get-FileHash echo-dialogue.mp4).Hash -ne '40f90230ab7678cc8aa6c4381b49250eaae5d3b4db61c55039578cb635948507'){throw 'Movie mismatch'}
@@ -67,9 +67,9 @@ if($env:ECHO_SNR15 -eq '1'){
     if($LASTEXITCODE -ne 0){throw 'Noise diagnostics failed'}
     $env:ECHO_SNR15='0'
 }
-if($Tag -eq 'v2.1.0-beta.3' -and -not $Candidate) {
-    $prior = if($arch -eq 'ARM64') {'0ce2a7fa0b1e6e620a70084ed26f406615177be7b019a6a10346ae7aedf9ee3d'} else {'d980d87d5bd827923967751c7a7bc6df3c08df8a9083c376ef834f9fdbef97f6'}
-    Receive-File "https://github.com/$repo/releases/download/v2.1.0-beta.2/$exe" "previous.exe"
+if($Tag -eq 'v2.1.0-beta.4' -and -not $Candidate) {
+    $prior = if($arch -eq 'ARM64') {'00e20a23f57550911df5a13de683f436bc34745c307cad532a0ca10f26b7ea40'} else {'fa95d3b4af3e563f4cb841144501add86dbb0f0f0312b2c5cfce457aa9d7bb87'}
+    Receive-File "https://github.com/$repo/releases/download/v2.1.0-beta.3/$exe" "previous.exe"
     if((Get-FileHash previous.exe).Hash -ne $prior){throw 'Previous EXE mismatch'}
     Receive-File "$raw/$commit/qa/upgrade.cjs" "upgrade.cjs"
     node upgrade.cjs previous.exe $exe

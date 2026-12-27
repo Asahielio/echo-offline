@@ -85,17 +85,14 @@ def locate(pattern,button=False,scroll=False):
 locate('开始学习|开始练习',True)
 upgrade=os.environ.get('ECHO_UPGRADE')
 if upgrade=='before':
-    # Old UI is drawn beneath Android 15's bars. Move the rating into the visible area.
-    locate('独立说出',False,True)
-    adb('shell','input','swipe',460,1510,460,910,440)
+    # Beta 3 handles Android 15 insets. Verify the actual persisted journal.
     locate('独立说出',True,True)
     time.sleep(1.5)
     adb('shell','am','force-stop',pkg)
     adb('shell','am','start','-W','-n',pkg+'/.Main')
-    # The old journal button can be under the status bar. Use the persisted home counter,
-    # then check the exact earlier rating in the upgraded app's journal.
-    locate('开始学习|开始练习',False)
-    locate(r'^1 $',False)
+    locate('^记录 ',True)
+    locate('1 次练习',False)
+    locate('1 次独立说出',False)
     print('PASS seeded one self-rated exercise in the previous release, persisted after restart')
     raise SystemExit(0)
 if os.environ['TAG']!='v2.1.0-beta.1':
@@ -110,7 +107,7 @@ if os.environ['TAG']!='v2.1.0-beta.1':
     time.sleep(3)
     locate('^播放结束 ',False,True)
     print('PASS signed app selected 0.8x speed and finished a second listen')
-if os.environ.get('API')=='36' and os.environ['TAG']=='v2.1.0-beta.3':
+if os.environ.get('API')=='36' and os.environ['TAG']=='v2.1.0-beta.4':
     locate('● 跟读',True,True)
     locate('permission_deny_button$',True)
     locate('未获麦克风授权',False,True)
