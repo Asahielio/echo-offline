@@ -1,5 +1,5 @@
 'use strict';
-// Regression tests for 2.1.0-beta.5, with the same browser profile as the main acceptance pass.
+// Regression tests for 2.1.0-beta.6, with the same browser profile as the main acceptance pass.
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const path=require('node:path');
@@ -118,6 +118,12 @@ async function verifyFile(p,wav,mem){
  assert(await p.evaluate(()=>!take&&!model));
  await choose(wav);await p.waitForSelector('#result');
  assert(await p.evaluate(()=>take?.pcm.length>20000&&!take.heard&&!model&&!busy));
+ if(process.env.GITHUB_ACTIONS==='true'||process.env.ECHO_TEST_UNCONFIGURED==='1'){
+  await p.click('#precise');
+  await p.waitForFunction(()=>!recheck&&!$('checkBasic').hidden);
+  assert(await p.evaluate(()=>!model&&!busy&&!!take&&!take.heard&&$('checkStatus').textContent.includes('未配置')));
+  console.log('PASS no automatic inference or download when no desktop reviewer is configured')
+ }
  await p.click('#review');await p.waitForFunction(()=>busy);
  await p.click('#discard');
  await p.waitForFunction(()=>!busy&&!!take&&!model&&!cancelLocal);

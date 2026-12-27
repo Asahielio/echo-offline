@@ -42,3 +42,17 @@ assert.equal(lead([a,un,row(2,'Return','B',6.95)]),un);
 console.log('PASS matched ellipses, bounded exchanges and ambiguous leads');
 assert.equal(lead([a,row(1,'Long enough'),c]).id,1);
 assert.equal(lead([a,b,row(2,'Brief','',2,2.4),row(3,'Back','B')]).id,2);
+
+// Strong continuation can bridge a pause, including the standalone 'I'.
+// Preserve the endpoints of existing groups even when extending them.
+const leading=row(0,'I said that','A',0,.9);
+const linked=row(1,'I would return.','A',1.35,3);
+assert.equal(sentenceRows([leading,linked])[0].id,'s0-1');
+for(const candidate of [{...linked,role:'B'},{...linked,flagged:true},{...linked,a:1.4},{...linked,a:.75},{...linked,b:10.1}])
+ assert.equal(sentenceRows([leading,candidate]).length,2);
+const bridge=[row(0,'We learned'),row(1,'how to','',1.3,2),row(2,'swim.','',2.08,3)];
+const joinedBridge=sentenceRows(bridge);
+assert.equal(joinedBridge[0].id,'s0-1-2');
+assert.equal(joinedBridge[0].en,'We learned how to swim.');
+assert.equal(joinedBridge[0].b,3);
+console.log('PASS intact prior group, lexical bridge, speaker and overlap fences');

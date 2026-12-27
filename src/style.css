@@ -41,3 +41,8 @@ button:disabled{cursor:default}
 #info{overflow-wrap:anywhere}
 
 .lesson .practiceControls{gap:8px}
+
+#checkPanel{border-top:1px solid var(--edge);padding-top:12px;margin-top:12px;overflow-wrap:anywhere}
+#checkPanel button{min-height:44px;min-width:44px;max-width:100%;white-space:normal;overflow-wrap:anywhere}
+#checkPanel small{color:var(--muted)}#checkPanel p:not(:empty),#wordList{margin:8px 0}
+#wordList button[aria-pressed=true]{background:var(--ink);color:white}

@@ -57,3 +57,19 @@ for(const level of [0,.001,.2,1]){
   assert.equal(c.clipped,level===1?16000:0)
 }
 console.log('PASS WAV imports',valid,'valid,',invalid,'invalid, four voice levels, 16 kHz downmix and duration limits');
+
+const {takeAudio}=vm.runInNewContext(section('function takeAudio(', 'function showTake(')+'\n({takeAudio})',{resample});
+for(const rate of [8000,16000,44100,48000,96000]){
+  const input=Float32Array.from({length:1.5*rate},(_,i)=>Math.cos(i*.013)*.14);
+  const c={begin:.51,end:1.07};
+  const result=takeAudio(c,rate,input,true);
+  const mic=takeAudio(c,rate,input,false);
+  assert.equal(result.pcm.length,24000);
+  assert.equal(result.pcm.buffer,result.speech.buffer);
+  assert.equal(result.speech.length,mic.pcm.length);
+  if(rate===16000)assert.deepEqual(result.speech,mic.pcm);
+  assert.equal(mic.pcm,mic.speech);
+  const longer=takeAudio(c,rate,new Float32Array(input.length+1),true);
+  assert.equal(longer.pcm,longer.speech)
+}
+console.log('PASS exact short WAV timeline and shared lightweight window across five rates');

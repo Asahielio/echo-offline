@@ -18,6 +18,7 @@ for name in asr['names']:
     (site / name).write_bytes(asr['check'](name, (d / name).read_bytes()))
 for name in code:
     shutil.copyfile(root / name, site / Path(name).name)
+shutil.copyfile(root.parent / 'tools/recheck.py', d / 'recheck.py')
 shutil.copyfile(root / 'portable/main.go', d / 'main.go')
 shutil.copyfile(root.parent / 'LICENSE', site / 'LICENSE')
 shutil.copyfile(d / 'go/LICENSE', site / 'GO-LICENSE')

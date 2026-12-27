@@ -4,7 +4,7 @@
 <meta name="session" content="__SESSION__"><title>Echo · 英语跟读</title>
 <link rel="stylesheet" href="/style.css"><script src="/ui.js" defer></script></head>
 <body>
-<header><div class="bar"><button id="brand" aria-label="回到首页"><svg viewBox="0 0 32 32" width="30" height="30" aria-hidden="true"><path d="M4 13v6m6-11v16m6-21v26m6-20v14m6-10v6" stroke="currentColor" stroke-width="4" stroke-linecap="round"/></svg>Echo</button><small>2.1 BETA 5</small>
+<header><div class="bar"><button id="brand" aria-label="回到首页"><svg viewBox="0 0 32 32" width="30" height="30" aria-hidden="true"><path d="M4 13v6m6-11v16m6-21v26m6-20v14m6-10v6" stroke="currentColor" stroke-width="4" stroke-linecap="round"/></svg>Echo</button><small>2.1 BETA 6</small>
 <nav><button id="today">今日练习</button><button id="journal">记录</button><button id="config">设置</button></nav></div></header>
 <main>
 <p id="serviceWarning" role="alert" hidden>本机服务已断开。请先保存当前练习，再重新打开 Echo 程序。</p>
@@ -40,6 +40,18 @@
 <input id="wav" type="file" accept=".wav,audio/wav,audio/x-wav" hidden></div>
 <div id="result" hidden><div class="eyebrow">我的录音</div><p id="report"></p><p id="heard"></p><p id="advice"></p>
 <div class="rail"><button id="mine">回听录音</button><button id="review">深度复核</button><button id="mistake">识别有误</button><button id="discard">放弃本次</button></div>
+<div id="checkPanel" hidden>
+ <div class="rail"><button id="precise" type="button">高精度复核</button><small id="checkSource"></small></div>
+ <p id="checkStatus" role="status"></p>
+ <button id="checkBasic" type="button" hidden>用内置转写</button>
+ <div id="checkResult" hidden>
+  <small>高精度复核 · 本机</small><p id="checkText" lang="en"></p>
+  <button id="selectWord" type="button" aria-expanded="false" aria-controls="wordStops">选词停播</button>
+  <div id="wordStops" hidden><div id="wordList" class="rail" role="group" aria-label="按出现顺序选词"></div>
+   <p id="wordStatus" role="status"></p><button id="playWord" type="button" disabled>从句首听</button>
+  </div>
+ </div>
+</div>
 <label><input id="keep" type="checkbox"> 保存这次录音，每句保留最近三份</label></div>
 <details id="notes"><summary>生词与台词校对</summary>
 <label>词或短语<input id="vocab" maxlength="120" placeholder="例如 catch the last train"></label>

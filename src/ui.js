@@ -82,6 +82,7 @@ function openMeter(){
  }catch{closeMeter();return null}
 }
 function quiet(){
+ stopWord();
  closeMeter();
  mediaEpoch++;clearTimeout(stopTimer);clearTimeout(speechTimer);video.onerror=video.onloadedmetadata=video.onseeked=null;video.pause();
  if(activeAudio){activeAudio.pause();URL.revokeObjectURL(activeAudio.src);activeAudio=null}
@@ -90,6 +91,7 @@ function quiet(){
 function askLeave(){return !dirty||confirm('本次跟读还没有保存，确定放弃吗？')}
 $('pair').onclick=()=>{if(take&&!busy)play(current(),false,false,()=>replay(take.pcm))};
 function reset(){
+ resetCheck();
  waiting=false;$('original').hidden=true;
  $('pair').hidden=true;
  job++;quiet();abortCapture();if(busy)api('stop','').catch(()=>{});
@@ -113,7 +115,31 @@ async function goHome(){
 }
 $('back').onclick=$('today').onclick=$('brand').onclick=goHome;
 // Join only clear mid-sentence breaks. Raw cue ids and individual history stay intact.
+// Keep prior groups intact. A second pass may bridge a connective or a
+// lower-case continuation, never split an existing group to create a new one.
 function sentenceRows(rows){
+ const out=[];
+ for(const r of baseGroups(rows)){
+  const last=out[out.length-1];
+  if(last&&last.role===r.role&&r.a>=last.b&&r.a-last.b<=.480001&&
+    (last.parts||1)+(r.parts||1)<=3&&r.b-last.a<=10&&last.en.length+r.en.length<240&&
+    !last.flagged&&!r.flagged&&!/^(?:[-–—]|\[|\()/.test(last.en)){
+   const link=/(?:,|\b(?:and|because|but|that|if|or|which|when|while|for|from|in|the|to|of|with))$/i.test(last.en);
+   const open=/[a-zA-Z0-9,]$/.test(last.en)&&/^[a-z]/.test(r.en);
+   const dots=/(?:\.\.\.|…)$/.test(last.en)&&/^(?:\.\.\.|…)\s*(?:[a-z]|I\b)/.test(r.en);
+   if((link&&(open||/^I\b/.test(r.en)))||
+     (open&&/\s/.test(last.en))||
+     (dots&&r.parts)){
+    out[out.length-1]={...last,b:r.b,id:(last.parts?last.id:'s'+last.id)+'-'+(r.parts?r.id.slice(1):r.id),
+     parts:(last.parts||1)+(r.parts||1),en:dots?last.en.replace(/\s*(?:\.\.\.|…)$/,'')+' '+r.en.replace(/^(?:\.\.\.|…)\s*/,''):last.en+' '+r.en};
+    continue
+   }
+  }
+  out.push(r)
+ }
+ return out
+}
+function baseGroups(rows){
  const out=[];
  for(const r of rows){
   const last=out[out.length-1];
@@ -531,7 +557,7 @@ async function record(){
    c.chunks.push(data);
    const rms=measureVoice(c,data,ctx.sampleRate),t=c.samples/ctx.sampleRate;
    $('meter').value=Math.min(1,rms*10);
-   if(t>=15||t>=5&&c.begin<0||$('autoStop').checked&&c.voice/ctx.sampleRate>.2&&t-c.end>Number($('pauseTime').value))stopRecording()
+   if(t>=15||t>=5&&c.begin<0||$('autoStop').checked&&t-c.end>Number($('pauseTime').value)&&(c.voice/ctx.sampleRate>.2||briefReply(c,ctx.sampleRate)))stopRecording()
   }
  }catch(e){
   closeInput(setup);
@@ -596,7 +622,7 @@ $('wav').onchange=async()=>{
 };
 // Quiet local files can have clear syllables below the microphone threshold.
 // The fallback never changes live microphone sensitivity or the noisy-room preset.
-function fileVoice(raw,rate){
+function fileVoice(raw,rate,fromBriefMic=false){
  const step=Math.max(1,Math.round(rate*.02));
  const fresh=()=>({samples:0,voice:0,clipped:0,begin:-1,end:0,shadow:false});
  const c=fresh(),levels=[];
@@ -605,6 +631,18 @@ function fileVoice(raw,rate){
  if(enoughSpeech(c,rate)||threshold!==.012||levels.length<12)return c;
  const sorted=levels.slice().sort((a,b)=>a-b);
  const floor=sorted[Math.floor(sorted.length*.1)],speech=sorted[Math.floor(sorted.length*.9)];
+ // Brief, changing speech can be shorter than the normal 250 ms span.
+ // Keep the whole short take for alignment. Do not loosen the noisy preset.
+ // Waiting for auto-stop can put less than 10% speech in the
+ // recorder window. Require five independent above-threshold frames.
+ const sustained=fromBriefMic&&sorted[sorted.length-5]>Math.max(threshold,1.65*floor);
+ if(raw.length<=rate*1.5&&(sustained||speech>=Math.max(.003,1.65*floor))&&
+    sorted[Math.floor(sorted.length*.95)]>=Math.max(.004,2*floor)){
+  const strong=levels.filter(x=>x>Math.max(.0028,floor*1.65)).length;
+  if(strong>=5){
+   c.shortSpeech=true;c.begin=0;c.end=raw.length/rate;return c
+  }
+ }
  if(speech<Math.max(.0045,floor*2.5))return c;
  const gate=Math.max(.0035,Math.min(.009,floor*2));
  const low=fresh();low.samples=c.samples;low.clipped=c.clipped;
@@ -626,7 +664,21 @@ function measureVoice(c,data,rate,threshold=Number($('sensitivity').value)){
  c.samples+=data.length;
  return rms
 }
-function enoughSpeech(c,rate){return c.voice/rate>=.15&&c.end-c.begin>=.25}
+// Pausing to let the recorder stop is not part of a short answer.
+// Keep the sensitivity setting, require multiple microphone blocks,
+// and still check the real waveform before accepting the take.
+function briefReply(c,rate){
+ return !c.shadow&&c.begin>=0&&c.end-c.begin<=1.5&&
+  c.voice>=Math.max(2048,rate*.1)&&Number($('sensitivity').value)===.012
+}
+function captureWindow(c,rate){
+ if(enoughSpeech(c,rate)||c.samples<=rate*1.5)return [0,c.samples];
+ if(!briefReply(c,rate))return null;
+ const size=Math.floor(rate*1.5);
+ const start=Math.min(c.samples-size,Math.max(0,Math.round((c.begin+c.end)*rate/2-size/2)));
+ return [start,start+size]
+}
+function enoughSpeech(c,rate){return c.voice/rate>=.15&&c.end-c.begin>=.25||!!c.shortSpeech&&c.end-c.begin>=.25}
 function resample(raw,rate,a,end){
  const pcm=new Int16Array(Math.min(240000,Math.floor((end-a)*16000/rate)));
  // Integrate each target interval, including fractional boundaries at 44.1 kHz.
@@ -643,21 +695,46 @@ function resample(raw,rate,a,end){
 function stopRecording(){
  const c=capture;if(!c)return;
  quiet();abortCapture();set('record','● 跟读');
- if(!enoughSpeech(c,c.ctx.sampleRate)){
+ const rate=c.ctx.sampleRate;
+ const bounds=captureWindow(c,rate);
+ if(!bounds){
   dirty=false;set('status','未检测到足够声音，请靠近麦克风重试');return
  }
- const rate=c.ctx.sampleRate,raw=new Float32Array(c.samples);
- let offset=0;for(const chunk of c.chunks){raw.set(chunk,offset);offset+=chunk.length}
- showTake(c,rate,raw,false)
+ const [start,end]=bounds,raw=new Float32Array(end-start);
+ let offset=0;
+ for(const chunk of c.chunks){
+  const next=offset+chunk.length;
+  if(next>start&&offset<end)raw.set(chunk.subarray(Math.max(0,start-offset),end-offset),Math.max(0,offset-start));
+  offset=next;if(offset>=end)break
+ }
+ const voice=enoughSpeech(c,rate)?c:fileVoice(raw,rate,briefReply(c,rate));
+ if(!enoughSpeech(voice,rate)){
+  dirty=false;set('status','未检测到足够声音，请靠近麦克风重试');return
+ }
+ voice.shadow=c.shadow;
+ showTake(voice,rate,raw,false)
+}
+// Keep the full timeline for a very short imported recording. The
+// light recognizer still gets just its speech window. Both views share
+// storage, and word playback uses the same samples as local review.
+function takeAudio(c,rate,raw,imported){
+ const a=Math.max(0,Math.floor((c.begin-.3)*rate)),end=Math.min(raw.length,Math.ceil((c.end+.3)*rate));
+ if(imported&&raw.length<=1.5*rate&&(a>0||end<raw.length)){
+  const pcm=resample(raw,rate,0,raw.length);
+  const start=Math.floor(a*16000/rate);
+  return {pcm,speech:pcm.subarray(start,start+Math.floor((end-a)*16000/rate))}
+ }
+ const pcm=resample(raw,rate,a,end);
+ return {pcm,speech:pcm}
 }
 function showTake(c,rate,raw,imported){
- const a=Math.max(0,Math.floor((c.begin-.3)*rate)),end=Math.min(raw.length,Math.ceil((c.end+.3)*rate));
- const pcm=resample(raw,rate,a,end);
- take={pcm,heard:'',note:'',model:'',flag:false,duration:c.end-c.begin,eligible:!c.shadow&&c.clipped/c.samples<.01&&pcm.length>=4000};
+ const {pcm,speech}=takeAudio(c,rate,raw,imported);
+ take={pcm,speech,imported,heard:'',note:'',model:'',flag:false,duration:c.end-c.begin,eligible:!c.shadow&&c.clipped/c.samples<.01&&speech.length>=4000};
+ recordSource(take);
  $('pair').hidden=false;$('result').hidden=false;$('review').disabled=!take.eligible||!catalog.asr;
  $('mistake').disabled=true;set('heard','');set('advice','');
  set('report',(imported?'导入录音 ':'跟读 ')+(c.end-c.begin).toFixed(2)+' 秒'+(current().b?'　原片段 '+(current().b-current().a).toFixed(2)+' 秒':''));
- waiting=false;hidden=false;reveal();list();
+ const masked=hidden;waiting=false;hidden=false;reveal();if(masked)list();
  set('status',!take.eligible?'同步或录音质量不足，仅供回听':'录音完成，可回听后自评');
  if(take.eligible&&$('power').value==='auto'&&catalog.asr)analyze('ASR');
  else set('review','本地识别')
@@ -695,12 +772,14 @@ function compare(en,text){
 }
 async function analyze(mode){
  if(!take||busy||saving||!take.eligible)return;
+ if(recheck)return;
+ $('precise').disabled=true;
  const id=++job,t=take;busy=true;quiet();
  $('record').disabled=true;$('review').disabled=true;
  set('status',typeof model!=='undefined'&&model?'正在本地识别…':'正在加载本地模型，首次可能较慢…');set('discard','停止分析');
  const waiting=setTimeout(()=>{if(id===job&&busy)set('status','仍在本地分析，可点「停止分析」保留录音并稍后重试。')},6000);
  try{
-  const res=await api('listen/'+mode,t.pcm);
+  const res=await api('listen/'+mode,t.speech||t.pcm);
   if(id!==job)return;
   if(res.error)throw Error(res.error);
   if(!res.text)throw Error('未能可靠识别，请自行回听');
@@ -714,16 +793,150 @@ async function analyze(mode){
  }catch(e){if(id===job)set('status',e.message)}
  finally{
   clearTimeout(waiting);
-  if(id===job){busy=false;$('record').disabled=false;$('review').disabled=!!t.heard&&!catalog.turbo;
+  if(id===job){busy=false;$('precise').disabled=false;$('record').disabled=false;$('review').disabled=!!t.heard&&!catalog.turbo;
    set('review',t.heard?(catalog.turbo?'深度复核':'已识别'):'本地识别');set('discard','放弃本次')}
  }
 }
 $('review').onclick=()=>analyze(take?.heard?'turbo':'ASR');
 $('discard').onclick=()=>{
- if(busy){job++;busy=false;api('stop','');$('record').disabled=$('review').disabled=false;set('discard','放弃本次');set('status','已取消，可回听');return}
+ if(busy){job++;busy=false;$('precise').disabled=false;api('stop','');$('record').disabled=$('review').disabled=false;set('discard','放弃本次');set('status','已取消，可回听');return}
  if(!saving)reset()
 };
 $('mistake').onclick=()=>{if(!take||busy)return;take.flag=true;take.note='已标记识别有误';set('advice',take.note)};
+// Keep the optional result and its timestamps local to this take. They are
+// never a lesson correction, a video timestamp or part of saved practice.
+let recheck=null,wordPlayer=null,wordChoice=null;
+function stopWord(){
+ const p=wordPlayer;wordPlayer=null;
+ if(!p)return;
+ p.source.onended=null;
+ try{p.source.stop()}catch{}
+ p.ctx.close().catch(()=>{})
+}
+function stopCheck(){
+ const r=recheck;if(!r||r.stopping)return;
+ r.stopping=true;
+ $('precise').disabled=true;
+ set('checkStatus','正在停止…');
+ if(r.sent)fetch('/review/stop',{method:'POST',headers:r.headers,mode:'same-origin',credentials:'omit',keepalive:true,body:new Uint8Array()}).catch(()=>{})
+}
+function resetCheck(){
+ stopCheck();wordChoice=null;
+ $('wordList').replaceChildren();$('checkResult').hidden=$('wordStops').hidden=$('checkBasic').hidden=true;
+ $('selectWord').setAttribute('aria-expanded','false');$('playWord').disabled=true;
+ set('wordStatus','');set('checkText','');set('checkStatus','');set('precise','高精度复核');
+ $('checkPanel').hidden=true
+}
+function recordSource(t){
+ $('checkPanel').hidden=!catalog?.lite;
+ set('checkSource','仅本机 · 当前句 · '+(t.imported?'导入的 WAV':'本次录音')+' · 第 '+(idx+1)+' 句');
+ $('precise').disabled=!!recheck||busy||!t.eligible
+}
+function checkFallback(t,s){
+ set('checkStatus',s);
+ $('checkBasic').hidden=!catalog.asr||!t.eligible||!!t.heard;
+ if(!t.heard)set('heard','暂无原结果')
+}
+function fillCheck(t,result){
+ const list=$('wordList');list.replaceChildren();wordChoice=null;
+ const tokens=result.words||[];
+ let prev=0,count=0;
+ for(const [i,[w,a,b]] of tokens.entries()){
+  const el=node('button',w);
+  el.type='button';el.lang='en';el.setAttribute('aria-pressed','false');
+  const ok=!!w&&Number.isFinite(a)&&Number.isFinite(b)&&a>=prev&&b>a&&b<=t.pcm.length/16000+.00051;
+  el.disabled=!ok;
+  el.setAttribute('aria-label','第 '+(i+1)+' 词 '+w+(ok?' '+b.toFixed(3)+' 秒':'，无有效停点'));
+  if(ok){
+   count++;prev=b;
+   el.onclick=()=>{
+    if(t!==take)return;
+    quiet();
+    for(const other of list.children)other.setAttribute('aria-pressed',String(other===el));
+    wordChoice={t,w,end:Math.min(t.pcm.length,Math.round(b*16000))};
+    $('playWord').disabled=false;
+    set('wordStatus','听到 '+w+' 停 · '+b.toFixed(3)+' 秒')
+   }
+  }
+  list.append(el)
+ }
+ $('playWord').disabled=true;$('wordStops').hidden=true;$('selectWord').hidden=!count;
+ $('selectWord').setAttribute('aria-expanded','false');
+ set('heard',t.heard?'原结果 · 内置转写 · '+t.heard:'暂无原结果');
+ set('checkText',result.text);$('checkResult').hidden=false;
+ set('wordStatus','');set('checkStatus',count?(count===tokens.length?'复核完成':'部分词没有有效停点'):'这句没有可用的词级停点')
+}
+async function reviewTake(){
+ if(recheck){stopCheck();return}
+ if(!take||!take.eligible)return notify('先录一句或导入 WAV');
+ if(busy||saving||capture||requesting)return;
+ const t=take;
+ if(location.hostname!=='127.0.0.1')return checkFallback(t,'此设备暂不支持高精度复核');
+ quiet();releaseLocal();
+ const key=Array.from(crypto.getRandomValues(new Uint8Array(16)),v=>v.toString(16).padStart(2,'0')).join('');
+ const r=recheck={headers:{'Content-Type':'application/octet-stream','X-Echo-Review':key}};
+ const valid=()=>take===t&&r===recheck&&!document.hidden;
+ set('precise','停止复核');$('checkBasic').hidden=true;$('review').disabled=true;
+ set('checkStatus','正在准备本机复核…');
+ const work=async lock=>{
+  if(!lock)throw Error('另一窗口正在识别，请稍后再试');
+  if(r.stopping||!valid())return;
+  peer?.postMessage('release');
+  set('checkStatus','正在复核这句…');
+  r.sent=true;
+  const res=await fetch('/review',{method:'POST',headers:r.headers,body:t.pcm,credentials:'omit',mode:'same-origin'});
+  if(!valid()||r.stopping)return;
+  if(!res.ok)throw Error(({503:'本机尚未配置高精度复核',409:'另一句正在复核，请稍后再试',504:'本机复核超时，请缩短录音'})[res.status]||'本机复核未完成，请重试');
+  const result=await res.json();
+  if(!valid()||r.stopping)return;
+  if(!result.text)return checkFallback(t,'没听清这句，可先回听');
+  fillCheck(t,result)
+ };
+ try{
+  if(navigator.locks)await navigator.locks.request('echo-speech',{ifAvailable:true},work);
+  else await work(true);
+  if(valid()&&r.stopping)set('checkStatus','已停止')
+ }catch(e){
+  if(valid())checkFallback(t,r.stopping?'结果已忽略，仍在停止':e instanceof TypeError?'本机服务不可用，请重试':e.message)
+ }finally{
+  if(recheck===r){
+   recheck=null;
+   if(take===t){
+    set('precise','高精度复核');$('precise').disabled=false;$('review').disabled=!!t.heard
+   }else if(take)recordSource(take)
+  }
+ }
+}
+$('precise').onclick=reviewTake;
+$('checkBasic').onclick=()=>{if(!busy&&!recheck&&take){$('checkBasic').hidden=true;analyze('ASR')}};
+$('selectWord').onclick=()=>{
+ const v=$('wordStops');v.hidden=!v.hidden;
+ $('selectWord').setAttribute('aria-expanded',String(!v.hidden))
+};
+$('playWord').onclick=async()=>{
+ const pick=wordChoice;if(!pick||pick.t!==take||busy||recheck)return;
+ quiet();
+ try{
+  // The buffer itself ends at the selected sample. No polling, timer
+  // overshoot, seek to an unrelated video, or speech beyond that word.
+  const ctx=new AudioContext(),source=ctx.createBufferSource();
+  const p=wordPlayer={source,ctx};
+  const buf=ctx.createBuffer(1,pick.end,16000),v=buf.getChannelData(0);
+  for(let i=0;i<v.length;i++)v[i]=pick.t.pcm[i]/32768;
+  source.buffer=buf;source.playbackRate.value=Number($('speed').value);
+  source.connect(ctx.destination);
+  source.onended=()=>{
+   if(p!==wordPlayer)return;
+   stopWord();
+   if(pick.t===take)set('wordStatus','已停在 '+pick.w+' 后')
+  };
+  await ctx.resume();
+  if(p===wordPlayer){set('wordStatus','正在播放到 '+pick.w+'…');source.start()}
+ }catch{stopWord();set('wordStatus','无法播放，请重试')}
+};
+for(const id of ['precise','selectWord','playWord','checkBasic','wordList'])
+ $(id).addEventListener('keydown',e=>{if(e.repeat&&['Enter',' '].includes(e.key))e.preventDefault()});
+
 function replay(pcm){
  quiet();
  const buf=new ArrayBuffer(44+pcm.byteLength),v=new DataView(buf);
@@ -838,6 +1051,7 @@ $('export').onclick=()=>{
  a.download='echo-recent-5000.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)
 };
 function leave(){
+ stopCheck();
  quiet();if(busy)$('discard').click();if(requesting||capture){reset();set('status','已停止采集，返回后请重新录制')}
 }
 document.addEventListener('visibilitychange',()=>{if(document.hidden)leave()});
