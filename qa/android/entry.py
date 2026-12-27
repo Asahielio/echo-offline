@@ -85,7 +85,7 @@ def locate(pattern,button=False,scroll=False):
 locate('开始学习|开始练习',True)
 upgrade=os.environ.get('ECHO_UPGRADE')
 if upgrade=='before':
-    # Beta 3 handles Android 15 insets. Verify the actual persisted journal.
+    # Beta 4 handles Android 15 insets. Verify the actual persisted journal.
     locate('独立说出',True,True)
     time.sleep(1.5)
     adb('shell','am','force-stop',pkg)
@@ -107,7 +107,7 @@ if os.environ['TAG']!='v2.1.0-beta.1':
     time.sleep(3)
     locate('^播放结束 ',False,True)
     print('PASS signed app selected 0.8x speed and finished a second listen')
-if os.environ.get('API')=='36' and os.environ['TAG']=='v2.1.0-beta.4':
+if os.environ.get('API')=='36' and os.environ['TAG']=='v2.1.0-beta.5':
     locate('● 跟读',True,True)
     locate('permission_deny_button$',True)
     locate('未获麦克风授权',False,True)

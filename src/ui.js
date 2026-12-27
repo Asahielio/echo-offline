@@ -50,7 +50,39 @@ function shelf(){
 }
 buttons('minutes').forEach(b=>b.onclick=()=>{minutes=Number(b.textContent);shelf()});
 let stopTimer,activeAudio,speechTimer,waiting=false;
+// Sample the playing file only. Never route the original sound through the
+// meter, permission-prompt for a microphone or retain an audio buffer.
+let activeMeter=null;
+function closeMeter(){
+ const m=activeMeter;activeMeter=null;
+ if(!m)return;
+ try{m.source?.disconnect()}catch{}
+ for(const t of m.stream?.getTracks()||[])try{t.stop()}catch{}
+ try{m.ctx?.close().catch(()=>{})}catch{}
+}
+function openMeter(){
+ if(!video.captureStream||typeof AudioContext!=='function')return null;
+ try{
+  const m=activeMeter={};
+  m.stream=video.captureStream();
+  for(const t of m.stream.getVideoTracks())t.stop();
+  if(!m.stream.getAudioTracks().length){closeMeter();return null}
+  m.ctx=new AudioContext();
+  m.source=m.ctx.createMediaStreamSource(m.stream);
+  const meter=m.ctx.createAnalyser();
+  meter.fftSize=1024;
+  m.source.connect(meter);
+  const frame=new Float32Array(meter.fftSize);
+  return ()=>{
+   if(m!==activeMeter||m.ctx.state!=='running')return 0;
+   meter.getFloatTimeDomainData(frame);
+   let v=0;for(let i=0;i<frame.length;i++)v+=frame[i]*frame[i];
+   return Math.sqrt(v/frame.length)
+  }
+ }catch{closeMeter();return null}
+}
 function quiet(){
+ closeMeter();
  mediaEpoch++;clearTimeout(stopTimer);clearTimeout(speechTimer);video.onerror=video.onloadedmetadata=video.onseeked=null;video.pause();
  if(activeAudio){activeAudio.pause();URL.revokeObjectURL(activeAudio.src);activeAudio=null}
  window.speechSynthesis?.cancel()
@@ -71,6 +103,7 @@ function echoBack(){
  return false
 }
 function screen(id){
+ if(id!=='room'&&typeof releaseLocal==='function'&&!busy)releaseLocal();
  for(const name of ['home','room','history'])$(name).hidden=id!==name;
  $('journal').classList.toggle('on',id==='history');$('today').classList.toggle('on',id==='home');window.scrollTo(0,0)
 }
@@ -85,9 +118,9 @@ function sentenceRows(rows){
  for(const r of rows){
   const last=out[out.length-1];
   // Some subtitles mark a split with dots on both sides of the break.
-  const paired=last&&/(?:\.\.\.|…)$/.test(last.en)&&/^(?:\.\.\.|…)\s*[a-z]/.test(r.en);
-  if(last&&last.role===r.role&&r.a>=last.b&&r.a-last.b<=.240001&&
-     r.b-last.a<=8&&(last.parts||1)<3&&last.en.length+r.en.length<240&&
+  const paired=last&&/(?:\.\.\.|…)$/.test(last.en)&&/^(?:\.\.\.|…)\s*(?:[a-z]|I\b)/.test(r.en);
+  if(last&&last.role===r.role&&r.a>=last.b&&r.a-last.b<=(paired ? .400001 : .320001)&&
+     r.b-last.a<=(paired?10:8)&&(last.parts||1)<3&&last.en.length+r.en.length<240&&
      (paired||(/[a-zA-Z0-9,]$/.test(last.en)&&/^[a-z]/.test(r.en)))&&
      !/^(?:[-–—]|\[|\()/.test(last.en)&&!last.flagged&&!r.flagged){
    out[out.length-1]={...last,id:(last.parts?last.id:'s'+last.id)+'-'+r.id,
@@ -101,15 +134,17 @@ function sentenceRows(rows){
 // itself, search over an edit, or assume an unlabelled cue identifies a person.
 function leadFor(r,previous){
  const near=previous.get(r);
- if(!near||!r.role||!near.role||near.role!==r.role||r.a-near.b>5||near.b>r.a)return near;
+ if(!near||!r.role||(!near.role&&near.b-near.a>.8)||(near.role&&near.role!==r.role)||r.a-near.b>5||near.b>r.a)return near;
  let fallback,cur=near;
  for(let n=0;n<4;n++){
   const prior=previous.get(cur);
-  if(!prior||r.a-prior.b>12||cur.a-prior.b>5||prior.b>cur.a)break;
+  // An unlabelled lead may be relevant. Only replace it when a known
+  // response is close, without crossing another gap or an overlap.
+  if(!prior||(!near.role&&prior.role===r.role)||r.a-prior.b>(near.role?12:4)||cur.a-prior.b>(near.role?5:2)||prior.b>cur.a)break;
   cur=prior;
   if(cur.b-cur.a<.35||cur.role===r.role)continue;
   if(cur.role)return cur;
-  if(!fallback)fallback=cur
+  if(near.role&&!fallback)fallback=cur
  }
  return fallback||near
 }
@@ -249,6 +284,28 @@ function cueWindow(r,previous,before){
  if(b<=previous.a)return {a:stop,b:stop,stop};
  return {a:Math.max(previous.a,b-5),b,stop}
 }
+// The original subtitle end is the earliest stop. Allow a short release
+// only for active, varying audio with enough room before the next cue.
+function tailLimit(r,next){
+ if(!next||r.b-r.a<.55||r.role!==next.role||next.a-r.b<.26)return r.b;
+ return Math.min(next.a-.14,r.b+.20)
+}
+function followTail(s,t,b,limit,level){
+ if(t>=limit||!Number.isFinite(level))return false;
+ if(t<b){
+  if(t>=b-.14&&level>.0001){
+   s.low=Math.min(s.low,level);s.high=Math.max(s.high,level);
+   s.samples++;s.last=level
+  }
+  return true
+ }
+ if(!s.extending){
+  if(s.samples<3||s.high<.012||s.high<s.low*1.45||s.last<.006||level<.006)return false;
+  s.extending=true;s.threshold=Math.max(.004,Math.min(.014,Math.max(level,s.last)*.30))
+ }
+ s.soft=level<s.threshold?s.soft+1:0;
+ return s.soft<2
+}
 function playMedia(r,previous,before,token,done){
  const {a,b,stop}=cueWindow(r,previous,before);
  if(!video.src)video.src=course.url;
@@ -260,10 +317,13 @@ function playMedia(r,previous,before,token,done){
  }
  video.onerror=error;
  const rate=Number($('speed').value);
+ const limit=!before&&stepMode()&&location.hostname!=='appassets.androidplatform.net'&&!$('actor').value&&$('power').value!=='off'&&r===current()?tailLimit(r,queue[idx+1]):b;
+ let level,attempted=false;
+ const energy={low:Infinity,high:0,samples:0,last:0,soft:0,extending:false};
  video.playbackRate=rate;
  const seek=()=>{
   if(!currentPlay())return;
-  video.pause();
+  closeMeter();video.pause();
   if(b===stop&&a<b)return done();
   if(stop>video.duration)return error();
   // Some players discard a seek made before metadata is loaded. Wait for the
@@ -294,10 +354,21 @@ function playMedia(r,previous,before,token,done){
    return seek()
   }
   const left=(b-video.currentTime)*1000/rate;
+  if(limit>b&&!video.seeking&&video.readyState>=2&&left<=330){
+   if(!attempted){attempted=true;level=openMeter()}
+   if(level){
+    let hold=false;
+    try{hold=followTail(energy,video.currentTime,b,limit,level())}catch{level=null;closeMeter()}
+    if(hold){
+     stopTimer=setTimeout(tick,Math.max(4,Math.min(18,(limit-video.currentTime)*1000/rate)));
+     return
+    }
+   }
+  }
   // Wait for the end of a practice sentence. Retain a guard before a role prompt.
   if(!video.seeking&&left<=(before||!stepMode()?9:0))return seek();
   // Sleep between checks. Only the last few milliseconds require a fine timer.
-  stopTimer=setTimeout(tick,video.seeking||video.readyState<2?80:Math.min(300,Math.max(4,left-8)))
+  stopTimer=setTimeout(tick,video.seeking||video.readyState<2?80:Math.min(300,Math.max(4,left-(limit>b&&!attempted?295:8))))
  };
  video.play().then(tick,error)
 }
@@ -638,7 +709,7 @@ async function analyze(mode){
   t.note=differs?'两次结果不同，请手动核对':current().flagged?'原台词待核，仅供对照':compare(current().en,t.heard);
   if(res.uncertain?.length)t.note='建议先回听「'+res.uncertain.join('、')+'」，模型对这些词把握较低。'+(t.note.startsWith('识别内容一致')?'':t.note);
   set('heard','听到 · '+t.heard);set('advice',t.note);set('status',(res.lite?'Moonshine Tiny':mode==='ASR'?'Qwen':'Whisper')+' · '+res.seconds+' 秒 · 仅供参考');
-  set('model',res.lite?'Moonshine Tiny · 空闲 30 秒释放':'本次模型耗时 '+res.seconds+' 秒 · MLX 峰值 '+(res.peak/1073741824).toFixed(2)+' GiB · 进程采样峰值 '+(res.rss/1073741824).toFixed(2)+' GiB · 空闲约 60 秒释放');
+  set('model',res.lite?'Moonshine Tiny · 空闲 '+(location.hostname==='appassets.androidplatform.net'?15:20)+' 秒释放':'本次模型耗时 '+res.seconds+' 秒 · MLX 峰值 '+(res.peak/1073741824).toFixed(2)+' GiB · 进程采样峰值 '+(res.rss/1073741824).toFixed(2)+' GiB · 空闲约 60 秒释放');
   $('mistake').disabled=false
  }catch(e){if(id===job)set('status',e.message)}
  finally{
@@ -748,7 +819,12 @@ function renderHistory(){
     if(course.url&&e.line.startsWith(prefix+':s')){
      $('mode').selectedIndex=priorMode=4
     }
-    all=true;schedule();const i=queue.findIndex(r=>line(r)===e.line);
+    all=true;schedule();let i=queue.findIndex(r=>line(r)===e.line);
+    if(i<0&&stepMode()&&e.line.startsWith(prefix+':s')){
+     // A previously joined pair may now be part of a longer sentence.
+     const ids=e.line.slice(prefix.length+2).split('-');
+     i=queue.findIndex(r=>r.parts&&ids.every(id=>r.id.slice(1).split('-').includes(id)))
+    }
     if(i>=0)move(i);else notify('学习包已更新，原句无法定位')
    };rail.append(train)
   }

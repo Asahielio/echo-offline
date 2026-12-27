@@ -34,3 +34,18 @@ for(const [prior,begin,end,at] of [[undefined,102,102,102],
 }
 const {a,b,stop}=cueWindow(r,null,false);assert.deepEqual([a,b,stop],[102,104.5,104.5]);
 console.log('PASS voice cues, mixed speakers, Unicode, VTT entities, first line, long gaps and adjacent lines');
+const {tailLimit,followTail}=vm.runInNewContext(section('function tailLimit(', 'function playMedia(')+'\n({tailLimit,followTail})');
+const clip={a:1,b:3,role:'A'};
+assert.equal(tailLimit(clip,{a:4,role:'A'}),3.2);
+for(const next of [null,{a:4,role:'B'},{a:3.24,role:'A'},{a:2.9,role:'A'}])
+ assert.equal(tailLimit(clip,next),3);
+const tail=(s,t,x)=>followTail(s,t,3,3.2,x);
+const init=()=>({low:Infinity,high:0,samples:0,last:0,soft:0,extending:false});
+for(const value of [0,.001,.014]){
+ const state=init();for(const t of [2.88,2.92,2.97])assert(tail(state,t,value));
+ assert(!tail(state,3,value))
+}
+const state=init();
+for(const [t,x] of [[2.88,.02],[2.92,.01],[2.97,.03],[3,.025],[3.04,.002]])assert(tail(state,t,x));
+assert(!tail(state,3.06,.002));assert(!tail(state,3.2,.04));
+console.log('PASS tail guard, quiet and constant levels, decay and hard cap');

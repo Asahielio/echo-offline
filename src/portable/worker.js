@@ -5,7 +5,7 @@ ort.env.wasm.proxy=false;
 ort.env.wasm.wasmPaths=new URL('.',self.location.href).href;
 ort.env.logLevel='error';
 const T=ort.Tensor;
-let encoder,decoder,tokens;
+let encoder,decoder,tokens,cacheKeys,stepOutputs;
 async function load(name){
  const response=await fetch(name,{mode:'same-origin',credentials:'omit',cache:'no-store'});
  if(!response.ok)throw Error('asset');
@@ -20,6 +20,10 @@ async function init(){
  encoder=await session('./encoder_model_quantized.onnx');
  decoder=await session('./decoder_model_merged_quantized.onnx');
  if(encoder.inputNames.length!==1||decoder.inputNames.length!==27||tokens.length!==32768)throw Error('shape');
+ cacheKeys=decoder.inputNames.filter(k=>k.startsWith('past_key_values.'));
+ // Cross-attention is fixed after the first token. Reuse it, and avoid
+ // transferring its unused outputs back from WASM on each decoder step.
+ stepOutputs=['logits',...cacheKeys.filter(k=>k.includes('.decoder.')).map(k=>k.replace('past_key_values.','present.'))];
  self.postMessage({type:'ready'})
 }
 function decode(ids){
@@ -88,14 +92,26 @@ async function transcribe(pcm){
  padded.set(pcm,1600);
  const start=performance.now();
  const first=await infer(padded);
- if(first.text||pcm.length>128000||performance.now()-start>1500)return first;
- return infer(pcm)
+ const elapsed=performance.now()-start;
+ if(pcm.length>128000||elapsed>1500)return first;
+ if(!first.text)return infer(pcm);
+ // One cheap second look for a low-confidence result. Refuse a large
+ // change in word count. No reference words, second model or concurrency.
+ if(elapsed>500||!(first.score<-.5))return first;
+ const shifted=new Int16Array(pcm.length+2560);
+ shifted.set(pcm,640);
+ const alt=await infer(shifted);
+ if(!alt.text||!(alt.score>first.score+.05))return first;
+ const count=s=>(s.toLowerCase().replace(/’/g,"'").match(/[a-z0-9]+(?:'[a-z]+)?/g)||[]).length;
+ const n=count(first.text),m=count(alt.text);
+ return n&&m*2>=n&&m<=Math.max(3,2*n)?alt:first
 }
 async function infer(pcm){
- const values=Float32Array.from(pcm,x=>x/32768);
+ const values=new Float32Array(pcm.length);
+ for(let i=0;i<pcm.length;i++)values[i]=pcm[i]/32768;
  const hidden=(await encoder.run({input_values:new T('float32',values,[1,values.length])})).last_hidden_state;
  const args={encoder_hidden_states:hidden};
- const keys=decoder.inputNames.filter(k=>k.startsWith('past_key_values.'));
+ const keys=cacheKeys;
  for(const k of keys)args[k]=new T('float32',new Float32Array(0),[1,8,0,36]);
  const ids=[],confidence=[];
  const limit=Math.min(144,Math.ceil(pcm.length/16000*9)+12);
@@ -103,7 +119,7 @@ async function infer(pcm){
  for(let i=0;i<limit;i++){
   args.input_ids=new T('int64',BigInt64Array.of(BigInt(prev)),[1,1]);
   args.use_cache_branch=new T('bool',Uint8Array.of(i?1:0),[1]);
-  const out=await decoder.run(args);
+  const out=i?await decoder.run(args,stepOutputs):await decoder.run(args);
   const logits=out.logits.data;
   let id=0;
   for(let j=1;j<logits.length;j++)if(logits[j]>logits[id])id=j;
@@ -116,11 +132,12 @@ async function infer(pcm){
   for(const k of keys)if(!i||k.includes('.decoder.'))args[k]=out[k.replace('past_key_values.','present.')]
  }
  const text=decode(ids);
- return {text,uncertain:listenAgain(ids,confidence)}
+ const score=confidence.reduce((s,v)=>s+Math.log(Math.max(.000001,v)),0)/(confidence.length||1);
+ return {text,uncertain:listenAgain(ids,confidence),score}
 }
 self.onmessage=async e=>{
  const {id,pcm}=e.data;
- try{self.postMessage({type:'result',id,...await transcribe(pcm)})}
+ try{const {text,uncertain}=await transcribe(pcm);self.postMessage({type:'result',id,text,uncertain})}
  catch{self.postMessage({type:'error',id})}
 };
 init().catch(()=>{self.postMessage({type:'error'})});

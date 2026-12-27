@@ -4,7 +4,7 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const source=fs.readFileSync(path.join(__dirname,'../src/portable/local.js'),'utf8');
 const tick=()=>new Promise(ok=>setImmediate(ok));
-function harness(){
+function harness(host='appassets.androidplatform.net'){
   const timers=new Map(),events={},models=[],decoders=[];
   let id=0,peer;
   const navigator={};
@@ -31,8 +31,8 @@ function harness(){
   const api=vm.runInNewContext(source+'\n({localSpeech,releaseLocal,state:()=>[!!model,!!cancelLocal]})',{
     performance,URL,Int16Array,Float32Array,window:{BroadcastChannel:Channel,addEventListener(k,v){events[k]=v}},
     BroadcastChannel:Channel,document,navigator,Worker,
-    location:{hostname:'appassets.androidplatform.net',href:'https://appassets.androidplatform.net/index.html'},
-    setTimeout(fn,ms){timers.set(++id,{fn,ms});return id},clearTimeout(key){timers.delete(key)}
+    location:{hostname:host,href:'https://appassets.androidplatform.net/index.html'},
+    setInterval(fn,ms){assert.equal(ms,30000)},setTimeout(fn,ms){timers.set(++id,{fn,ms});return id},clearTimeout(key){timers.delete(key)}
   });
   function time(ms,trigger=false){
     assert.equal(timers.size,1);
@@ -70,12 +70,15 @@ async function main(){
   const rec=await first;
   assert.equal(rec.text,'one two');assert.deepEqual(Array.from(rec.uncertain),['one']);
   assert.equal(original.byteLength,32000);
-  t.time(30000);
+  t.time(15000);
   const again=t.start();await tick();t.time(25000);
   assert.equal(t.models.length,1);
   r.finish({text:'stale'});await tick();t.time(25000);
   t.decoders[1].finish(result);
-  await again;t.time(30000,true);t.idle();
+  await again;t.time(15000,true);t.idle();
+  const desktop=harness('127.0.0.1'),pending=desktop.start();
+  desktop.models[0].ready();await tick();desktop.decoders[0].finish(result);
+  await pending;desktop.time(20000,true);desktop.idle();
   console.log('PASS bounded input, exclusive speech, stale locks, confidence hints, reuse and idle expiry');
   for(const reason of ['load timeout','decode timeout','worker failure','model error','pagehide','hidden','cancel']){
     const h=harness(),pending=h.start(),model=h.models[0];

@@ -1,5 +1,5 @@
 'use strict';
-// Regression tests for 2.1.0-beta.4, with the same browser profile as the main acceptance pass.
+// Regression tests for 2.1.0-beta.5, with the same browser profile as the main acceptance pass.
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const path=require('node:path');

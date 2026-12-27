@@ -74,7 +74,7 @@ func main() {
 			}
 		}
 	}()
-	fmt.Println("Echo Offline 2.1.0-beta.4")
+	fmt.Println("Echo Offline 2.1.0-beta.5")
 	fmt.Println("Keep this window open. If a tab does not appear, open this address in Edge or Chrome:")
 	fmt.Println(url)
 	if len(os.Args) == 1 {

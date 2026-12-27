@@ -44,3 +44,27 @@ console.log('PASS quiet files, noise and silence guards, bounded decoding, UTF-8
  const full=new Int16Array(240000);full.set(input);calls=[];await run(full);assert.deepEqual(calls,[full]);
  console.log('PASS bounded speech context, sample preservation, silent input and single fallback')
 })().catch(e=>{console.error(e);process.exitCode=1});
+// A shifted window may replace a doubtful first reading, within a strict
+// budget and with neither reference text nor a third attempt.
+(async()=>{
+ const code=w.slice(w.indexOf('async function transcribe('),w.indexOf('async function infer('));
+ async function probe(first,second,t=200){
+  const input=pcm(quiet),calls=[];
+  const run=vm.runInNewContext(code+'\ntranscribe',{Int16Array,variableLevel,useContext,performance:{now:()=>t*calls.length},
+   infer:async x=>{calls.push(x);return calls.length===1?first:second}});
+  const res=await run(input);
+  assert(calls.length<=2);
+  if(calls.length===2){
+   assert.equal(calls[1].length,input.length+2560);
+   assert.deepEqual(calls[1].slice(640,-1920),input)
+  }
+  return [res.text,calls.length]
+ }
+ const a={text:"don't wait",score:-.6},b={text:'do wait',score:-.48};
+ assert.deepEqual(await probe(a,b),[b.text,2]);
+ assert.deepEqual(await probe(a,b,501),[a.text,1]);
+ assert.deepEqual(await probe({...a,score:-.42},b),[a.text,1]);
+ for(const v of [{text:'',score:0},{...b,score:-.58},{text:'this is much too long',score:-.15}])
+  assert.deepEqual(await probe(a,v),[a.text,2]);
+ console.log('PASS limited retry, score margin and word count guard');
+})().catch(e=>{console.error(e);process.exitCode=1});

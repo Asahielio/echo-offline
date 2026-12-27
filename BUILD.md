@@ -1,4 +1,4 @@
-# 构建 Echo Offline 2.1.0-beta.4
+# 构建 Echo Offline 2.1.0-beta.5
 
 ## 可信输入
 
@@ -47,10 +47,26 @@ python3 -IB portable/prepare.py "$work"
 bash portable/android.sh "$work"
 ~~~
 
-安卓产物为工作目录里的 Echo.apk。Beta 4 的正式测试包 versionCode 为 217。上一版为 216。如果要生成全平台文件，可在 bootstrap 后执行 `bash portable/package.sh "$work"`。产物和 SHA256SUMS 写入仓库根目录的 dist。仅分发本次生成并通过校验的包，不要分享整个工作目录。
+安卓产物为工作目录里的 Echo.apk。Beta 5 的正式测试包 versionCode 为 218。上一版为 217。如果要生成全平台文件，可在 bootstrap 后执行 `bash portable/package.sh "$work"`。产物和 SHA256SUMS 写入仓库根目录的 dist。仅分发本次生成并通过校验的包，不要分享整个工作目录。
 
 ## 发布与撤回
 
 现有仓库的发布流程绑定版本说明文件。手动触发只生成待验收草稿。main 上对应版本说明的提交会先构建，检查资源一致性和 macOS 启动，再以发布身份回下载草稿的九个文件，逐字节核对。Windows 与安卓测试机只接收本次运行内的已校验安装包和摘要，不授予仓库写权限。中转文件保留一天。所有检查通过、main 仍指向同一次提交后，流程才会以快进提交同步三个桌面包和摘要，最后公开预发布版。版本号、Android versionCode、工作流的版本值与触发路径要一同更新。发布后的版本不覆盖，需要修订请递增版本并保留原安装包。
 
 Android 升级前先备份可导出的文字记录。保留相同签名。回退时不卸载用户应用、不清理学习数据，优先用更高 versionCode 发布包含修复的包。
+
+
+## 可选的桌面单句复核
+
+只对听不准的短句使用。此工具独立于应用，需要本机已有可信 Python 环境、NumPy、[faster-whisper 1.2.1](https://github.com/SYSTRAN/faster-whisper/tree/v1.2.1) 和 CTranslate2 4.8.1。安装包不含这些依赖。安卓无需安装。运行前请先确认电脑还有足够内存。
+
+使用已下载的 Systran/faster-whisper-small 快照 `536b0662742c02347bc0e980a01041f333bce120`。默认读取标准 Hugging Face 缓存，也可用 `--model` 指向仅含 model.bin、config.json、vocabulary.txt 和 tokenizer.json 的目录。工具会核对四个文件的 SHA-256。缺少文件时直接退出。
+
+在仓库根目录运行，输入自己的 16 kHz 单声道 PCM16 WAV，时长 0.25 到 15 秒。
+
+```sh
+python3 -I tools/recheck.py take.wav
+python3 -I tools/recheck.py longer.wav --range 0.65 3.10
+```
+
+第二条命令只识别第 0.65 至 3.10 秒。首次为空时才各多听最多 650 毫秒，用词的中点过滤相邻台词。原文件需保留相应余量。英文结果仅输出到当前终端，注意终端的历史和日志。不会写回学习记录。只使用本地 CPU 单线程 INT8，处理完一条即退出。词时间可能偏移，背景音可能被当成台词，请对照原声确认。

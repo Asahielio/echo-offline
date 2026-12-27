@@ -28,3 +28,17 @@ assert.equal(lead([u,b,c]),u);
 assert.equal(lead([a,row(1,'short','B',10),row(2,'back','B',11)]).id,1);
 assert.equal(lead([a,row(1,'Repeat','B',1),row(2,'return','B',8)]).id,1);
 console.log('PASS sentence boundaries, separate ids, original cues and role context');
+assert.equal(sentenceRows([row(0,'If only...'),row(1,'...I knew.','',1.3,9.6)]).length,1);
+assert.equal(sentenceRows([row(0,'Say'),row(1,'hello','',1.22)]).length,1);
+assert.equal(sentenceRows([row(0,'Say'),row(1,'hello','',1.23)]).length,2);
+for(const r of [row(1,'...I knew.','',1.31),row(1,'...I knew.','B',1.25),row(1,'...I knew.','',1.2,10.1),{...row(1,'...I knew.'),flagged:true}])
+ assert.equal(sentenceRows([row(0,'If only...'),r]).length,2);
+const un=row(1,'Unknown','',1,1.5),gap=row(1,'After','',4,4.6),overlap=row(1,'Across','',.8,1.4);
+assert.equal(lead([a,un,c]),a);
+assert.equal(lead([a,gap,row(2,'Return','B',5)]),gap);
+assert.equal(lead([a,overlap,c]),overlap);
+assert.equal(lead([b,un,c]),un);
+assert.equal(lead([a,un,row(2,'Return','B',6.95)]),un);
+console.log('PASS matched ellipses, bounded exchanges and ambiguous leads');
+assert.equal(lead([a,row(1,'Long enough'),c]).id,1);
+assert.equal(lead([a,b,row(2,'Brief','',2,2.4),row(3,'Back','B')]).id,2);

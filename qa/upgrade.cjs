@@ -44,11 +44,10 @@ async function main(){
    p.setDefaultTimeout(18000);
    await p.goto(site);await p.waitForSelector('#shelf button');
    assert.equal(await p.locator('#importTake').count(),1);
-   // The previous EXE is identified by its pinned Beta 3 digest. Its header
-   // still read Beta 2, but it already shipped with sentence stepping.
+   // The installer is verified by its pinned Beta 4 digest before launch.
    assert.equal(await p.locator('#stepMode').count(),1);
    assert.equal(await p.locator('#stepMode').textContent(),'逐句暂停');
-   assert.notEqual(await p.locator('header small').first().textContent(),'2.1 BETA 4');
+   assert.equal(await p.locator('header small').first().textContent(),'2.1 BETA 4');
    await p.click('#start');await p.click('#config');await p.selectOption('#power','off');await p.click('#settings form button');
    await p.evaluate(fs.readFileSync('sample.js','utf8'));
    const fixture=JSON.parse(fs.readFileSync('voices/cases.json'))[0];
@@ -81,7 +80,7 @@ async function main(){
    await p.goto(site);await p.waitForSelector('#shelf button');
    assert.equal(await p.locator('#importTake').count(),1);
    assert.equal(await p.locator('#stepMode').count(),1);
-   assert.equal(await p.locator('header small').first().textContent(),'2.1 BETA 4');
+   assert.equal(await p.locator('header small').first().textContent(),'2.1 BETA 5');
    await p.click('#journal');await p.waitForSelector('#entries article');
    assert.deepEqual(await snapshot(),original);
    await p.locator('#entries article button').first().click();

@@ -58,7 +58,9 @@ async function recognizeTake(pcm,epoch){
   });
   if(cancelLocal!==owner)throw Error('已停止识别');
   clearTimeout(expiry);cancelLocal=null;
-  expiry=setTimeout(releaseLocal,30000);
+  // During a practice session keep a short warm window. Background or
+  // home screen transitions terminate the worker separately.
+  expiry=setTimeout(releaseLocal,location.hostname==='appassets.androidplatform.net'?15000:20000);
   return {...result,seconds:((performance.now()-start)/1000).toFixed(2),lite:true}
  }catch(e){
   if(cancelLocal===owner)releaseLocal();
