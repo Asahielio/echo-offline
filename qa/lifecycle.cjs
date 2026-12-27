@@ -79,7 +79,11 @@ async function main(){
   console.log('PASS bounded input, exclusive speech, stale locks, confidence hints, reuse and idle expiry');
   for(const reason of ['load timeout','decode timeout','worker failure','model error','pagehide','hidden','cancel']){
     const h=harness(),pending=h.start(),model=h.models[0];
-    const rejected=assert.rejects(pending,/超时|停止|不可用|未能启动/);
+    // Exercise the Android fallback deterministically, independent of WebView version.
+    const startup=reason==='model error'||reason==='worker failure';
+    const rejected=assert.rejects(pending,startup
+      ? /本地识别未能启动.*仍可回听和自评.*更新系统 WebView/
+      : /超时|停止/);
     if(reason==='load timeout')h.time(35000,true);
     else if(reason==='model error')model.onmessage({data:{type:'error'}});
     else if(reason==='worker failure')model.onerror();
