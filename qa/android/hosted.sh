@@ -192,9 +192,17 @@ sleep 12
 pkg=app.echo.offline.practice
 ready=false
 for attempt in $(seq 1 60);do
-  if device shell dumpsys window | grep -E 'mCurrentFocus=.*([.]NexusLauncherActivity|[.]Launcher)[}]';then
+  focus=$(device shell dumpsys window | grep 'mCurrentFocus=' || true)
+  if grep -Eq 'mCurrentFocus=.*([.]NexusLauncherActivity|[.]Launcher)[}]' <<< "$focus";then
+    printf '%s\n' "$focus"
     ready=true
     break
+  fi
+  # API 32 can finish boot in Overview. Only on this disposable runner,
+  # return to Home and require the normal launcher check on a later pass.
+  if (( attempt % 5 == 1 )) && grep -Eq 'mCurrentFocus=.*[.]RecentsActivity[}]' <<< "$focus";then
+    echo 'Returning from Recents to the launcher in the clean guest'
+    device shell input keyevent KEYCODE_HOME
   fi
   sleep 2
 done
